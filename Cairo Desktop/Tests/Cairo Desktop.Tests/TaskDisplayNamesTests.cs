@@ -279,6 +279,25 @@ namespace CairoDesktop.Tests
             Assert.Equal("Anwendung", names.DisplayName);
         }
 
+        [Fact]
+        public void AccessibilityOrdinalsStayStableWithoutBecomingWindowIdentity()
+        {
+            var first = new Window(7); var second = new Window(7);
+            var windows = new ObservableCollection<object> { first };
+            using var names = new TaskDisplayNames(windows, null, _ => IntPtr.Zero, new QueuedNameContext());
+            long firstOrdinal = names.GetOrdinal(first);
+            windows.Add(second); long secondOrdinal = names.GetOrdinal(second);
+            Assert.NotEqual(firstOrdinal, secondOrdinal);
+            windows.Move(0, 1);
+            Assert.Equal(firstOrdinal, names.GetOrdinal(first)); Assert.Equal(secondOrdinal, names.GetOrdinal(second));
+            Assert.Same(first, windows[1]); windows.RemoveAt(1);
+            Assert.Equal(0, names.GetOrdinal(first)); Assert.Equal(0, names.GetOrdinal(null));
+            Assert.Null(names.GetName(null));
+            var replacement = new Window(7); windows.Add(replacement);
+            Assert.True(names.GetOrdinal(replacement) > secondOrdinal);
+            Assert.Equal(new object[] { second, replacement }, windows);
+        }
+
         private sealed class Window : INotifyPropertyChanged
         {
             internal Window(int handle) => Handle = handle;

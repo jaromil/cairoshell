@@ -8,6 +8,8 @@ using ManagedShell.AppBar;
 using ManagedShell.WindowsTasks;
 using System;
 using System.Windows.Threading;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace CairoDesktop.Taskbar.Services
 {
@@ -21,6 +23,8 @@ namespace CairoDesktop.Taskbar.Services
         private readonly WindowMetadataService _metadata;
         private TaskDisplayNames _names;
         private DispatcherTimer _identityTimer;
+        private readonly TaskCategoryNames _categories = new TaskCategoryNames(Array.Empty<string>());
+        private readonly HashSet<Category> _observedCategories = new HashSet<Category>(ReferenceEqualityComparer.Instance);
 
         public TaskbarWindowService(ICairoApplication cairoApplication,
             AppBarEventService appBarEventService,
@@ -37,6 +41,9 @@ namespace CairoDesktop.Taskbar.Services
             _desktopManager = desktopManager;
             _commandService = commandService;
             _metadata = metadata;
+            _appGrabber.CategoryList.CollectionChanged += CategoriesChanged;
+            _appGrabber.CategoryList.CategoryChanged += CategoriesChanged;
+            RefreshCategories();
 
             EnableMultiMon = _settings.EnableTaskbarMultiMon;
             EnableService = _settings.EnableTaskbar;
@@ -113,7 +120,7 @@ namespace CairoDesktop.Taskbar.Services
 
         protected override void OpenWindow(AppBarScreen screen)
         {
-            Taskbar newTaskbar = new Taskbar(_cairoApplication, _shellManager, _windowManager, _desktopManager, _appGrabber, _commandService, _settings, screen, _settings.TaskbarEdge, _settings.TaskbarMode, _names);
+            Taskbar newTaskbar = new Taskbar(_cairoApplication, _shellManager, _windowManager, _desktopManager, _appGrabber, _commandService, _settings, screen, _settings.TaskbarEdge, _settings.TaskbarMode, _names, _categories);
             Windows.Add(newTaskbar);
             newTaskbar.Show();
         }
@@ -121,6 +128,10 @@ namespace CairoDesktop.Taskbar.Services
         public override void Dispose()
         {
             StopNames();
+            _appGrabber.CategoryList.CollectionChanged -= CategoriesChanged;
+            _appGrabber.CategoryList.CategoryChanged -= CategoriesChanged;
+            foreach (var category in _observedCategories) category.PropertyChanged -= CategoriesChanged;
+            _observedCategories.Clear();
             base.Dispose();
 
             _appBarEventService.AppBarEvent -= AppBarEvent;
@@ -163,6 +174,18 @@ namespace CairoDesktop.Taskbar.Services
         }
 
         private void RefreshNames(object sender, EventArgs args) => _names?.RefreshIdentities();
+
+        private void CategoriesChanged(object sender, EventArgs args) => RefreshCategories();
+        private void RefreshCategories()
+        {
+            var current = new HashSet<Category>(_appGrabber.CategoryList, ReferenceEqualityComparer.Instance);
+            foreach (var removed in _observedCategories.Where(category => !current.Contains(category)).ToArray())
+            { removed.PropertyChanged -= CategoriesChanged; _observedCategories.Remove(removed); }
+            foreach (var added in current.Where(category => !_observedCategories.Contains(category)))
+            { added.PropertyChanged += CategoriesChanged; _observedCategories.Add(added); }
+            _categories.Update(current.Select(category => category.DisplayName).Concat(new[]
+            { "Plan-B Windows", "Windows", Common.Localization.DisplayString.sAppGrabber_Uncategorized }));
+        }
 
         private ITaskCategoryProvider getTaskCategoryProvider()
         {

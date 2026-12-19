@@ -20,6 +20,9 @@ namespace CairoDesktop.Taskbar
         public static readonly DependencyProperty ListModeProperty = DependencyProperty.Register("ListMode", typeof(bool), typeof(TaskButton), new PropertyMetadata(new bool()));
         public static DependencyProperty ParentTaskbarProperty = DependencyProperty.Register("ParentTaskbar", typeof(Taskbar), typeof(TaskButton),
             new PropertyMetadata(null, ParentTaskbarChanged));
+        public static readonly DependencyProperty SettingsProperty = DependencyProperty.Register(nameof(Settings), typeof(Settings), typeof(TaskButton),
+            new PropertyMetadata(null, SettingsChanged));
+        public Settings Settings { get => (Settings)GetValue(SettingsProperty); set => SetValue(SettingsProperty, value); }
 
         public bool ListMode
         {
@@ -45,12 +48,15 @@ namespace CairoDesktop.Taskbar
 
         private static void ParentTaskbarChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
         {
-            if (sender is TaskButton button && button.IsLoaded)
+            if (sender is TaskButton button)
             {
-                button.Detach();
-                button.Attach();
+                if (button.ParentTaskbar != null) TaskNameBinding.SetOwner(button, button.ParentTaskbar.TaskNames);
+                else button.ClearValue(TaskNameBinding.OwnerProperty);
+                if (button.IsLoaded) { button.Detach(); button.Attach(); }
             }
         }
+        private static void SettingsChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
+        { if (sender is TaskButton button && button.IsLoaded) { button.Detach(); button.Attach(); } }
 
         private bool _isGroup => WindowGroup != null && WindowGroup.Count > 1;
 
@@ -149,7 +155,7 @@ namespace CairoDesktop.Taskbar
         private void Attach()
         {
             if (_attached) return;
-            _settings = ParentTaskbar?.TaskbarSettings;
+            _settings = Settings ?? ParentTaskbar?.TaskbarSettings;
             if (_settings == null) return;
             _attached = true;
             _settings.PropertyChanged += Instance_PropertyChanged;

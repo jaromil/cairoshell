@@ -25,6 +25,7 @@ namespace CairoDesktop.Taskbar.SupportingClasses
         private readonly AppNameResolver resolver;
         private readonly Dictionary<object, Entry> entries = new Dictionary<object, Entry>(ReferenceEqualityComparer.Instance);
         private bool disposed;
+        private long nextOrdinal;
         private readonly SemaphoreSlim readers;
         private readonly HashSet<Task> pending = new HashSet<Task>();
 
@@ -61,7 +62,8 @@ namespace CairoDesktop.Taskbar.SupportingClasses
             var labels = members.Select(window => GetName(window)?.Name.Label ?? fallback).Distinct(StringComparer.Ordinal).ToArray();
             return labels.Length == 1 ? labels[0] : fallback;
         }
-        public ApplicationNameState GetName(object window) => entries.TryGetValue(window, out var entry) ? entry.State : null;
+        public ApplicationNameState GetName(object window) => window != null && entries.TryGetValue(window, out var entry) ? entry.State : null;
+        public long GetOrdinal(object window) => window != null && entries.TryGetValue(window, out var entry) ? entry.Ordinal : 0;
         // Observable completion for deterministic owner/lifetime checks; no blocking UI wait.
         internal Task WhenIdle { get { lock (pending) return Task.WhenAll(pending.ToArray()); } }
         public void RefreshIdentities()
@@ -80,7 +82,7 @@ namespace CairoDesktop.Taskbar.SupportingClasses
             {
                 if (entries.ContainsKey(window)) continue;
                 var state = new ApplicationNameState(resolver);
-                var entry = new Entry(state, metadata?.CreateSession(state, handle(window), dispatcher, resolver));
+                var entry = new Entry(state, metadata?.CreateSession(state, handle(window), dispatcher, resolver), ++nextOrdinal);
                 entries.Add(window, entry);
                 state.PropertyChanged += NameChanged;
                 if (window is INotifyPropertyChanged observable) observable.PropertyChanged += WindowChanged;
@@ -164,9 +166,10 @@ namespace CairoDesktop.Taskbar.SupportingClasses
         }
         private sealed class Entry
         {
-            internal Entry(ApplicationNameState state, WindowLabelSession session) { State = state; Session = session; }
+            internal Entry(ApplicationNameState state, WindowLabelSession session, long ordinal) { State = state; Session = session; Ordinal = ordinal; }
             internal readonly ApplicationNameState State;
             internal readonly WindowLabelSession Session;
+            internal readonly long Ordinal;
             internal Task Pending = Task.CompletedTask;
             internal readonly CancellationTokenSource Closed = new CancellationTokenSource();
             internal long Request;

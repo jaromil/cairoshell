@@ -19,6 +19,8 @@ param(
     [switch]$RecoveryScenarios,
     [string]$RecoveryFixture,
     [switch]$SettingsUpdates,
+    [switch]$TaskbarNames,
+    [string]$ReviewedSourceTree,
     [string]$Installer
 )
 $ErrorActionPreference = 'Stop'
@@ -45,7 +47,12 @@ $context = @{
     ToolsReady = $true
 }
 Assert-HostedDesktopContext -Context $context -TrustedRepository $TrustedRepository -ReviewedHeadSha $ReviewedHeadSha -ApprovedPullRequest $ApprovedPullRequest -ApprovedHeadRef $ApprovedHeadRef -ApprovedBaseRef $ApprovedBaseRef -ReviewedSystemTest:$ReviewedSystemTest
-if ($Installer) {
+if ($TaskbarNames) {
+    if ($ReviewedSourceTree -cnotmatch '^[a-f0-9]{40}$') { throw 'Task names mode requires an independently reviewed source tree.' }
+    if ($Installer -or $RecoveryScenarios -or $DisplayTransitions -or $SettingsUpdates -or $BeforeBin -or $IncludeCandidateCold -or $ComponentLoadMode -ne 'cold' -or
+        -not $ComponentHost -or -not $AfterBin -or -not (Test-Path -LiteralPath $ComponentHost -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $AfterBin 'CairoDesktop.dll') -PathType Leaf)) { throw 'Task names mode requires a compiled host and reviewed candidate binaries only.' }
+} elseif ($Installer) {
     if ($RecoveryScenarios -or $DisplayTransitions -or $SettingsUpdates -or $ComponentHost -or $AfterBin -or $BeforeBin -or !(Test-Path -LiteralPath $Installer -PathType Leaf)) { throw 'Installer mode requires only a reviewed installer.' }
 } elseif ($RecoveryScenarios) {
     if ($DisplayTransitions -or $SettingsUpdates -or $ComponentHost -or $BeforeBin -or $IncludeCandidateCold -or -not $AfterBin -or
@@ -216,17 +223,18 @@ try {
     if ($ComponentHost) {
         $stage = 'components'
         $report.components = @()
-        $selectedScenarios = if ($SettingsUpdates) { @(@{variant='after';mode='cold'}) } else { $componentScenarios }
+        $selectedScenarios = if ($SettingsUpdates -or $TaskbarNames) { @(@{variant='after';mode='cold'}) } else { $componentScenarios }
         foreach ($scenario in $selectedScenarios) {
             $variant = $scenario.variant; $mode = $scenario.mode
             $binaries = if ($variant -eq 'before') { $BeforeBin } else { $AfterBin }
-            $selectedComponents = if ($SettingsUpdates) { @('SettingsUpdates') } else { @('DesktopIcons','StacksScroller') }
+            $selectedComponents = if ($TaskbarNames) { @('TaskbarNames') } elseif ($SettingsUpdates) { @('SettingsUpdates') } else { @('DesktopIcons','StacksScroller') }
             foreach ($component in $selectedComponents) {
                 $componentOutput = Join-Path $OutputDirectory "components/$mode-$variant-$component"
                 $arguments = @($ComponentHost,'--reviewed','--trusted-repository',$TrustedRepository,'--reviewed-head',$ReviewedHeadSha,
                     '--approved-pr',"$ApprovedPullRequest",'--approved-head-ref',$ApprovedHeadRef,'--approved-base-ref',$ApprovedBaseRef,
                     '--component',$component,'--variant',$variant,'--binary-directory',$binaries,'--output-directory',$componentOutput,
                     '--expected-dpi',"$dpi",'--resolution',"$width`x$height",'--load-mode',$mode)
+                if ($TaskbarNames) { $arguments += @('--reviewed-source-tree', $ReviewedSourceTree) }
                 & dotnet @arguments
                 if ($LASTEXITCODE -ne 0) { throw 'Controlled component host failed; inspect its bounded diagnostic JSON.' }
                 $metadata = Join-Path $componentOutput "$component-$variant-$mode-$width`x$height.json"
@@ -237,6 +245,7 @@ try {
             }
         }
     }
+    if (-not $TaskbarNames) {
     $stage = 'clean-appearance'
     Start-Sleep -Seconds 2
     $stage = 'capture'
@@ -255,6 +264,7 @@ try {
         } finally { $bitmap.Dispose() }
     } finally { [HostedDesktopNative]::SetThreadDpiAwarenessContext($oldAwareness) | Out-Null }
     $report.png = @{ path = $name; sha256 = (Get-FileHash -LiteralPath (Join-Path $OutputDirectory $name)).Hash; width = $width; height = $height; source = 'real CopyFromScreen, no compositing or redaction' }
+    } else { $report.captureScope = 'Only verified synthetic task surfaces; no full desktop capture.' }
     $report.status = 'passed'
 } catch {
     $report.failure = @{ stage = $stage; type = $_.Exception.GetType().FullName; hresult = $_.Exception.HResult }

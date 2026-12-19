@@ -10,6 +10,7 @@ using CairoDesktop.Common;
 using ManagedShell.AppBar;
 using ManagedShell.Common.Helpers;
 using ManagedShell.Interop;
+using CairoDesktop.Taskbar.SupportingClasses;
 
 namespace CairoDesktop.Taskbar
 {
@@ -24,7 +25,7 @@ namespace CairoDesktop.Taskbar
         {
             get
             {
-                if (!IsDwmEnabled || !Settings.Instance.EnableTaskbarThumbnails)
+                if (!IsDwmEnabled || !_settings.EnableTaskbarThumbnails)
                 {
                     return false;
                 }
@@ -40,7 +41,7 @@ namespace CairoDesktop.Taskbar
 
         public AppBarEdge AppBarEdge
         {
-            get => Settings.Instance.TaskbarEdge;
+            get => _settings.TaskbarEdge;
         }
 
         internal TaskButton TaskButton;
@@ -50,12 +51,15 @@ namespace CairoDesktop.Taskbar
 
         private bool isClosing;
         private IntPtr handle;
+        private readonly Settings _settings;
 
         public TaskThumbWindow(TaskButton parent)
         {
+            _settings = parent.Settings ?? parent.ParentTaskbar?.TaskbarSettings ?? throw new ArgumentException("Taskbar settings required.", nameof(parent));
             InitializeComponent();
 
             TaskButton = parent;
+            TaskNameBinding.SetOwner(this, TaskNameBinding.GetOwner(parent));
             DataContext = TaskButton;
 
             TaskButton.SetParentPopupOpen(true);
@@ -70,7 +74,7 @@ namespace CairoDesktop.Taskbar
             handle = helper.Handle;
             WindowHelper.HideWindowFromTasks(handle);
 
-            if (Settings.Instance.TaskbarEdge == AppBarEdge.Top)
+            if (_settings.TaskbarEdge == AppBarEdge.Top)
             {
                 // taskbar on top
                 bdrThumb.Style = FindResource("TaskThumbWindowBorderTopStyle") as Style;
@@ -103,7 +107,7 @@ namespace CairoDesktop.Taskbar
 
             Point taskButtonPoint = TaskButton.GetThumbnailAnchor();
 
-            if (Settings.Instance.TaskbarEdge == AppBarEdge.Top)
+            if (_settings.TaskbarEdge == AppBarEdge.Top)
             {
                 // taskbar on top
                 Top = taskButtonPoint.Y + TaskButton.ActualHeight;

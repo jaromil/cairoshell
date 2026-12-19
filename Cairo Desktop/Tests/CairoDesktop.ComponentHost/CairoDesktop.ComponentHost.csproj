@@ -16,9 +16,14 @@
     <Reference Include="$(CairoComponentBin)/CairoDesktop.MenuBar.dll" Private="false" />
     <Reference Include="$(CairoComponentBin)/CairoDesktop.Application.dll" Private="false" />
     <Reference Include="$(CairoComponentBin)/CairoDesktop.Infrastructure.dll" Private="false" />
+    <Reference Include="$(CairoComponentBin)/CairoDesktop.Taskbar.dll" Private="false" />
+    <Reference Include="$(CairoComponentBin)/ManagedShell.WindowsTasks.dll" Private="false" />
+    <Reference Include="$(CairoComponentBin)/ManagedShell.Interop.dll" Private="false" />
+    <Reference Include="$(CairoComponentBin)/Microsoft.Extensions.Hosting.Abstractions.dll" Private="false" />
     <Reference Include="$(CairoComponentBin)/ManagedShell.ShellFolders.dll" Private="false" />
     <Reference Include="$(CairoComponentBin)/ManagedShell.Common.dll" Private="false" />
     <Compile Include="../../../scripts/HostedDesktop.Native.cs" Link="HostedDesktop.Native.cs" />
+    <Compile Include="../Cairo Desktop.Tests/Fixtures/AppNamePrivacyFixtures.cs" Link="AppNamePrivacyFixtures.cs" />
   </ItemGroup>
   <Target Name="ValidateComponentReferences" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(CairoComponentBin)/CairoDesktop.DynamicDesktop.dll') or !Exists('$(CairoComponentBin)/CairoDesktop.MenuBar.dll')" Text="CairoComponentBin must name a reviewed production AMD64 build directory." />

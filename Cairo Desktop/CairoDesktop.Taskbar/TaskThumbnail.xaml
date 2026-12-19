@@ -3,6 +3,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:CairoDesktop.Taskbar"
              xmlns:l10n="clr-namespace:CairoDesktop.Common.Localization;assembly=CairoDesktop.Common"
+             xmlns:presentation="clr-namespace:CairoDesktop.Taskbar.SupportingClasses"
+             x:Name="TaskThumbnailControl"
+             presentation:TaskNameBinding.Enabled="True"
              Loaded="UserControl_Loaded"
              Unloaded="UserControl_Unloaded"
              ContextMenuOpening="UserControl_ContextMenuOpening">
@@ -56,15 +59,22 @@
             <StackPanel Name="pnlTitle"
                         Orientation="Horizontal">
                 <Image Source="{Binding Path=Icon, Mode=OneWay, FallbackValue={StaticResource NullIcon}, TargetNullValue={StaticResource NullIcon}}"
+                        AutomationProperties.Name="{Binding ElementName=TaskThumbnailControl, Path=(presentation:TaskNameBinding.AccessibleName)}"
                         Width="16"
                         Height="16" />
                 <TextBlock Style="{StaticResource TaskThumbTitleStyle}"
-                           Text="{Binding Path=Title}"
+                           Text="{Binding ElementName=TaskThumbnailControl, Path=(presentation:TaskNameBinding.DisplayName)}"
                            Width="138" />
                 <Button	Name="closeButton" 
                         Style="{StaticResource TaskThumbCloseButton}"
                         Visibility="Hidden"
                         Click="Button_Click">
+                    <AutomationProperties.Name>
+                        <MultiBinding StringFormat="{}{0} · {1}">
+                            <Binding Path="(l10n:DisplayString.sTaskbar_Close)" />
+                            <Binding ElementName="TaskThumbnailControl" Path="(presentation:TaskNameBinding.AccessibleName)" />
+                        </MultiBinding>
+                    </AutomationProperties.Name>
                     <Path Data="M 18,11 27,20 M 18,20 27,11"	
                           Stroke="{Binding Path=Foreground,	RelativeSource={RelativeSource AncestorType={x:Type Button}}}"		
                           StrokeThickness="1"
@@ -72,6 +82,7 @@
                 </Button>
             </StackPanel>
             <local:DwmThumbnail x:Name="dwmThumbnail"
+                                AutomationProperties.Name="{Binding ElementName=TaskThumbnailControl, Path=(presentation:TaskNameBinding.AccessibleName)}"
                                 Width="180"
                                 Height="120"
                                 Margin="0,5,0,0" />

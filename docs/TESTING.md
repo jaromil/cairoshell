@@ -209,6 +209,37 @@ and reload results against the paired reference. Early failures report bounded
 stage and exception information without account fields or raw desktop contents.
 Never upload fixture directories, event payloads, environment dumps or raw logs.
 
+## Task name surfaces
+
+The guarded component host also accepts `-TaskbarNames` through
+`scripts/HostedDesktop.ps1`. This mode requires candidate binaries, a compiled
+component host and `-ReviewedSourceTree <reviewed-delivery-tree>`, in addition to
+the existing explicit hosted Windows AMD64, draft PR, repository, branch and
+pinned head checks. It rejects reference binaries and other scenario modes.
+The host verifies a clean checkout and its Git tree after excluding only the
+separate verification workflow `.github/workflows/taskbar-names-verify.yml`.
+Keep that PR-specific workflow outside the delivery change and review its
+independent source-tree pin before running it.
+
+Use separate fresh Low/Create and High/Verify jobs with the existing marker,
+effective display/text measurement and restoration checks. This scenario uses
+the production task list, buttons, grouped navigation and thumbnail captions
+with synthetic windows and aliases. The real asynchronous Windows metadata
+service runs behind a controlled UI-publication barrier. A deliberately unsafe
+binding must first be detected by both the WPF and real UI Automation probes;
+its diagnostic retains only the canary kinds. Candidate checks cover grouping,
+labels off, category transitions, duplicate applications, title churn, identity
+refresh, monitor/orphan simulation, closure, rebinding, keyboard focus, disabled
+actions, theme changes and native selection of the intended synthetic HWND.
+
+Only contained, unobstructed synthetic task surfaces are captured as
+`taskbar-names-Low.png` and `taskbar-names-High.png`, with corresponding `.uia.json`
+files and per-scenario assertions. This mode does not produce the older full
+Explorer desktop capture. Review both crops for clipping, order, localized
+labels, keyboard focus and usable navigation. Live preview privacy is a separate
+scenario; safe captions do not establish pixel redaction. No appbar, shell task
+enumeration, updater, installation or production profile is started by this host.
+
 ## Build and coverage failure contracts
 
 Run these checks locally and in CI to confirm that broken inputs fail the build.
