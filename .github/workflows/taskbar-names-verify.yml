@@ -1,0 +1,149 @@
+name: Verify task application names
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, converted_to_draft]
+permissions:
+  contents: read
+env:
+  REVIEWED_SOURCE_TREE: '55d3e80f3689e260f51e0dff6bc6eed53818ac05'
+jobs:
+  taskbar-names-low:
+    if: >-
+      github.event_name == 'pull_request' && github.repository == 'LuganoPlanB/plan-b-windows' && github.event.pull_request.number == 4 && github.event.pull_request.draft == true && github.event.pull_request.head.repo.full_name == 'LuganoPlanB/plan-b-windows' && github.event.pull_request.base.repo.full_name == 'LuganoPlanB/plan-b-windows' && github.event.pull_request.head.ref == 'ci/modular-desktop-verify' && github.event.pull_request.base.ref == 'master' && github.event.pull_request.base.sha == '8e518b49578a91384a4a39b3679386f32e7778fb'
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+    - name: Checkout the exact approved event head
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ github.event.pull_request.head.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Verify the independently reviewed source tree
+      shell: pwsh
+      env:
+        REVIEWED_HEAD: ${{ github.event.pull_request.head.sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((git rev-parse HEAD).Trim() -cne $env:REVIEWED_HEAD) { throw 'Checkout does not match approved event head.' }
+        if ($env:REVIEWED_SOURCE_TREE -cnotmatch '^[a-f0-9]{40}$') { throw 'Missing reviewed source tree.' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Dirty reviewed checkout.' }
+        if ((git status --porcelain --untracked-files=normal)) { throw 'Unreviewed source files.' }
+        $taskIndex = Join-Path $env:RUNNER_TEMP ('task-names-source-' + [guid]::NewGuid().ToString('N') + '.index')
+        try {
+          $env:GIT_INDEX_FILE = $taskIndex
+          git read-tree HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read reviewed tree.' }
+          git update-index --force-remove .github/workflows/taskbar-names-verify.yml
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot isolate delivery tree.' }
+          $actual = (git write-tree).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:REVIEWED_SOURCE_TREE) { throw 'Unreviewed delivery source tree.' }
+        } finally {
+          Remove-Item Env:GIT_INDEX_FILE -ErrorAction SilentlyContinue
+          if (Test-Path -LiteralPath $taskIndex) { Remove-Item -LiteralPath $taskIndex }
+        }
+    - name: Select the pinned SDK
+      uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+      with:
+        global-json-file: global.json
+    - name: Build reviewed production and controlled host
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        ./build.ps1 -Target Build -Profile x64
+        if ($LASTEXITCODE -ne 0) { throw 'Production build failed.' }
+        $assemblies = @(Get-ChildItem -LiteralPath artifacts/build/x64/bin -Filter CairoDesktop.dll -Recurse -File)
+        if ($assemblies.Count -ne 1) { throw 'Production binary directory is ambiguous.' }
+        $bin = $assemblies[0].Directory.FullName
+        dotnet build 'Cairo Desktop/Tests/CairoDesktop.ComponentHost/CairoDesktop.ComponentHost.csproj' -c Release -f net10.0-windows -p:Platform=x64 -r win-x64 -p:RestoreLockedMode=true "-p:CairoComponentBin=$bin" --artifacts-path artifacts/task-host
+        if ($LASTEXITCODE -ne 0) { throw 'Task host compilation failed.' }
+        "CAIRO_AFTER_BIN=$bin" >> $env:GITHUB_ENV
+    - name: Verify Low task surfaces in the guarded fresh guest
+      shell: pwsh
+      env:
+        REVIEWED_HEAD: ${{ github.event.pull_request.head.sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $hostAssembly = Join-Path $env:GITHUB_WORKSPACE 'artifacts/task-host/bin/CairoDesktop.ComponentHost/release_net10.0-windows_win-x64/CairoDesktop.ComponentHost.dll'
+        pwsh -NoLogo -NoProfile -NonInteractive -STA -File scripts/HostedDesktop.ps1 -TaskbarNames -Scale Low -Phase Create -ReviewedSystemTest -TrustedRepository LuganoPlanB/plan-b-windows -ReviewedHeadSha $env:REVIEWED_HEAD -ReviewedSourceTree $env:REVIEWED_SOURCE_TREE -ApprovedPullRequest 4 -ApprovedHeadRef ci/modular-desktop-verify -ApprovedBaseRef master -ComponentHost $hostAssembly -AfterBin $env:CAIRO_AFTER_BIN
+        if ($LASTEXITCODE -ne 0) { throw 'Guarded task surface verification failed.' }
+    - name: Retain sanitized task surface evidence
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: taskbar-names-Low-${{ github.run_id }}-${{ github.run_attempt }}
+        path: artifacts/hosted-desktop/Low-Create
+        if-no-files-found: warn
+        retention-days: 7
+  taskbar-names-high:
+    needs: taskbar-names-low
+    if: >-
+      needs.taskbar-names-low.result == 'success' && github.event_name == 'pull_request' && github.repository == 'LuganoPlanB/plan-b-windows' && github.event.pull_request.number == 4 && github.event.pull_request.draft == true && github.event.pull_request.head.repo.full_name == 'LuganoPlanB/plan-b-windows' && github.event.pull_request.base.repo.full_name == 'LuganoPlanB/plan-b-windows' && github.event.pull_request.head.ref == 'ci/modular-desktop-verify' && github.event.pull_request.base.ref == 'master' && github.event.pull_request.base.sha == '8e518b49578a91384a4a39b3679386f32e7778fb'
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+    - name: Checkout the exact approved event head
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ github.event.pull_request.head.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Verify the independently reviewed source tree
+      shell: pwsh
+      env:
+        REVIEWED_HEAD: ${{ github.event.pull_request.head.sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((git rev-parse HEAD).Trim() -cne $env:REVIEWED_HEAD) { throw 'Checkout does not match approved event head.' }
+        if ($env:REVIEWED_SOURCE_TREE -cnotmatch '^[a-f0-9]{40}$') { throw 'Missing reviewed source tree.' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Dirty reviewed checkout.' }
+        if ((git status --porcelain --untracked-files=normal)) { throw 'Unreviewed source files.' }
+        $taskIndex = Join-Path $env:RUNNER_TEMP ('task-names-source-' + [guid]::NewGuid().ToString('N') + '.index')
+        try {
+          $env:GIT_INDEX_FILE = $taskIndex
+          git read-tree HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read reviewed tree.' }
+          git update-index --force-remove .github/workflows/taskbar-names-verify.yml
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot isolate delivery tree.' }
+          $actual = (git write-tree).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:REVIEWED_SOURCE_TREE) { throw 'Unreviewed delivery source tree.' }
+        } finally {
+          Remove-Item Env:GIT_INDEX_FILE -ErrorAction SilentlyContinue
+          if (Test-Path -LiteralPath $taskIndex) { Remove-Item -LiteralPath $taskIndex }
+        }
+    - name: Select the pinned SDK
+      uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+      with:
+        global-json-file: global.json
+    - name: Build reviewed production and controlled host
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        ./build.ps1 -Target Build -Profile x64
+        if ($LASTEXITCODE -ne 0) { throw 'Production build failed.' }
+        $assemblies = @(Get-ChildItem -LiteralPath artifacts/build/x64/bin -Filter CairoDesktop.dll -Recurse -File)
+        if ($assemblies.Count -ne 1) { throw 'Production binary directory is ambiguous.' }
+        $bin = $assemblies[0].Directory.FullName
+        dotnet build 'Cairo Desktop/Tests/CairoDesktop.ComponentHost/CairoDesktop.ComponentHost.csproj' -c Release -f net10.0-windows -p:Platform=x64 -r win-x64 -p:RestoreLockedMode=true "-p:CairoComponentBin=$bin" --artifacts-path artifacts/task-host
+        if ($LASTEXITCODE -ne 0) { throw 'Task host compilation failed.' }
+        "CAIRO_AFTER_BIN=$bin" >> $env:GITHUB_ENV
+    - name: Verify High task surfaces in the guarded fresh guest
+      shell: pwsh
+      env:
+        REVIEWED_HEAD: ${{ github.event.pull_request.head.sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $hostAssembly = Join-Path $env:GITHUB_WORKSPACE 'artifacts/task-host/bin/CairoDesktop.ComponentHost/release_net10.0-windows_win-x64/CairoDesktop.ComponentHost.dll'
+        pwsh -NoLogo -NoProfile -NonInteractive -STA -File scripts/HostedDesktop.ps1 -TaskbarNames -Scale High -Phase Verify -ReviewedSystemTest -TrustedRepository LuganoPlanB/plan-b-windows -ReviewedHeadSha $env:REVIEWED_HEAD -ReviewedSourceTree $env:REVIEWED_SOURCE_TREE -ApprovedPullRequest 4 -ApprovedHeadRef ci/modular-desktop-verify -ApprovedBaseRef master -ComponentHost $hostAssembly -AfterBin $env:CAIRO_AFTER_BIN
+        if ($LASTEXITCODE -ne 0) { throw 'Guarded task surface verification failed.' }
+    - name: Retain sanitized task surface evidence
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: taskbar-names-High-${{ github.run_id }}-${{ github.run_attempt }}
+        path: artifacts/hosted-desktop/High-Verify
+        if-no-files-found: warn
+        retention-days: 7
