@@ -5,6 +5,8 @@
   ],
   "minimumLinePercent": 80,
   "newLogic": [
+    "Cairo Desktop/CairoDesktop.Common/AppNameResolution.cs",
+    "Cairo Desktop/CairoDesktop.Common/AppNameText.cs",
     "Cairo Desktop/CairoDesktop.Common/BarPlacement.cs",
     "Cairo Desktop/CairoDesktop.MenuBar/MainMenuLayout.cs",
     "Cairo Desktop/CairoDesktop.Taskbar/TaskbarFilter.cs",
