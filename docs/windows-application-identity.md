@@ -26,8 +26,10 @@ without these caches or the title fallback.
 
 The explicit HWND `System.AppUserModel.ID` wins over process
 `GetApplicationUserModelId`, including packaged desktop applications. Process
-creation and exit times are checked after lookup so an exited or replaced
-process cannot publish the initial snapshot. Failed access leaves metadata
+creation time and a zero-time wait on an owned process handle are checked after
+lookup so an exited or replaced process cannot publish the initial snapshot.
+Only `WAIT_TIMEOUT` establishes a live process; the undefined live-process exit
+time from `GetProcessTimes` is ignored. Failed access leaves metadata
 optional; the L1 resolver decides the safe label, including shared-host suppression.
 
 Packaged keys are validated before native lookup. Only the authoritative

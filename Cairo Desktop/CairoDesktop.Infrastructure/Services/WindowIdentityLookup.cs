@@ -83,7 +83,8 @@ namespace CairoDesktop.Infrastructure.Services
             try { return read(); }
             catch (Exception ex) when (ex is Win32Exception || ex is COMException || ex is IOException ||
                 ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is ArgumentException ||
-                ex is NotSupportedException || ex is EntryPointNotFoundException || ex is DllNotFoundException)
+                ex is NotSupportedException || ex is EntryPointNotFoundException || ex is DllNotFoundException ||
+                (ex is InvalidCastException && ex.HResult == unchecked((int)0x80004002)))
             { return default; } // Never log optional metadata or third-party exception messages.
         }
     }

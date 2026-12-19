@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using CairoDesktop.Common;
@@ -118,6 +119,18 @@ namespace CairoDesktop.Tests
             Assert.Equal(42, source.CheckedStart);
         }
 
+        [Fact]
+        public void MappedUnsupportedWinRtInterfaceIsOptional()
+        {
+            var failure = Marshal.GetExceptionForHR(unchecked((int)0x80004002));
+            Assert.IsType<InvalidCastException>(failure);
+            var source = new Source { WindowId = "Example_abc!Draw", PackageFailure = failure };
+            var snapshot = new WindowIdentityLookup(source).Read((IntPtr)1);
+            Assert.Equal("Example_abc!Draw", snapshot.Name.ExactAumid);
+            Assert.Null(snapshot.Name.PackagedName);
+            Assert.Equal(AppNameSource.Generic, new AppNameResolver().Resolve(snapshot.Name).Source);
+        }
+
         private sealed class Source : IWindowIdentitySource
         {
             internal string WindowId;
@@ -129,12 +142,13 @@ namespace CairoDesktop.Tests
             internal Action BeforeProcess;
             internal bool Current = true;
             internal long CheckedStart;
+            internal Exception PackageFailure;
             private int reads;
             public uint GetProcessId(IntPtr window) { Fail(0); return ++reads > 1 && Replaced ? 8u : 7u; }
             public string GetWindowAumid(IntPtr window) { Fail(1); return WindowId; }
             public ProcessIdentity ReadProcess(uint processId) { BeforeProcess?.Invoke(); Fail(2); return Process; }
             public bool IsProcessCurrent(uint processId, long started) { CheckedStart = started; return Current; }
-            public PackagedIdentity FindPackage(string exactAumid) { RequestedId = exactAumid; Fail(3); if (FailureStage == 4) throw new EntryPointNotFoundException(); return Package; }
+            public PackagedIdentity FindPackage(string exactAumid) { RequestedId = exactAumid; if (PackageFailure != null) throw PackageFailure; Fail(3); if (FailureStage == 4) throw new EntryPointNotFoundException(); return Package; }
             private void Fail(int stage) { if (FailureStage == stage) throw new Win32Exception(5); }
         }
     }

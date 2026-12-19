@@ -21,14 +21,15 @@ namespace CairoDesktop.Infrastructure.Services
 
         public ProcessIdentity ReadProcess(uint processId)
         {
-            using var handle = Native.OpenProcess(0x1000, false, processId); // QUERY_LIMITED_INFORMATION
+            using var handle = Native.OpenProcess(0x101000, false, processId); // QUERY_LIMITED_INFORMATION | SYNCHRONIZE
             if (handle.IsInvalid) return null;
             return ReadProcess(handle);
         }
 
         internal static ProcessIdentity ReadProcess(SafeProcessHandle handle)
         {
-            if (!Native.GetProcessTimes(handle, out long started, out long exited, out _, out _) || exited != 0) return null;
+            if (Native.WaitForSingleObject(handle, 0) != 0x102 ||
+                !Native.GetProcessTimes(handle, out long started, out _, out _, out _)) return null;
             int length = 32768;
             var path = new StringBuilder(length);
             string image = Native.QueryFullProcessImageName(handle, 0, path, ref length) ? path.ToString() : null;
@@ -44,9 +45,9 @@ namespace CairoDesktop.Infrastructure.Services
 
         public bool IsProcessCurrent(uint processId, long started)
         {
-            using var handle = Native.OpenProcess(0x1000, false, processId);
-            return !handle.IsInvalid && Native.GetProcessTimes(handle, out long current, out long exited, out _, out _) &&
-                current == started && exited == 0;
+            using var handle = Native.OpenProcess(0x101000, false, processId);
+            return !handle.IsInvalid && Native.GetProcessTimes(handle, out long current, out _, out _, out _) &&
+                current == started && Native.WaitForSingleObject(handle, 0) == 0x102; // WAIT_TIMEOUT: still live
         }
 
         internal enum PackageStage { InvalidKey, ApiReady, ExactEntry, PackageFamily, Registered }
@@ -98,27 +99,15 @@ namespace CairoDesktop.Infrastructure.Services
             void SetValue(ref PropertyKey key, ref PropVariant value);
             void Commit();
         }
-        // Only the leading methods used here are declared, in native vtable order.
-        [ComImport, Guid("7e9fb0d3-919f-4307-ab2e-9b1860310c93"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        internal interface IShellItem2
-        {
-            void BindToHandler(IntPtr context, ref Guid handler, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object value);
-            void GetParent(out IShellItem2 parent);
-            void GetDisplayName(uint kind, out IntPtr name);
-            void GetAttributes(uint mask, out uint attributes);
-            void Compare(IShellItem2 other, uint hint, out int order);
-            void GetPropertyStore(uint flags, [In, MarshalAs(UnmanagedType.LPStruct)] Guid iid, out IPropertyStore store);
-        }
-
         internal static class Native
         {
             [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
             [DllImport("kernel32.dll", SetLastError = true)] internal static extern SafeProcessHandle OpenProcess(uint access, bool inherit, uint pid);
+            [DllImport("kernel32.dll", SetLastError = true)] internal static extern uint WaitForSingleObject(SafeProcessHandle handle, uint milliseconds);
             [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool GetProcessTimes(SafeProcessHandle process, out long creation, out long exit, out long kernel, out long user);
             [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool QueryFullProcessImageName(SafeProcessHandle process, uint flags, StringBuilder path, ref int length);
             [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] internal static extern int GetApplicationUserModelId(SafeProcessHandle process, ref uint length, StringBuilder id);
             [DllImport("shell32.dll", PreserveSig = false)] internal static extern void SHGetPropertyStoreForWindow(IntPtr window, [In, MarshalAs(UnmanagedType.LPStruct)] Guid iid, out IPropertyStore store);
-            [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)] internal static extern void SHCreateItemFromParsingName(string name, IntPtr context, [In, MarshalAs(UnmanagedType.LPStruct)] Guid iid, out IShellItem2 item);
             [DllImport("ole32.dll")] internal static extern int PropVariantClear(ref PropVariant value);
             [DllImport("ole32.dll")] internal static extern int CoInitializeEx(IntPtr reserved, uint flags);
             [DllImport("ole32.dll")] internal static extern void CoUninitialize();

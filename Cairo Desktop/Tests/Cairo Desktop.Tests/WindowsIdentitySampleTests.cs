@@ -100,7 +100,7 @@ namespace CairoDesktop.Tests
             var results = new List<PackagedIdentity>();
             int total = 0, eligible = 0, registered = 0, errors = 0;
             var stages = new Dictionary<PackageStage, int>();
-            Native.SHCreateItemFromParsingName("shell:AppsFolder", IntPtr.Zero, typeof(IShellItem2).GUID, out var folder);
+            SHCreateItemFromParsingName("shell:AppsFolder", IntPtr.Zero, typeof(IShellItem2).GUID, out var folder);
             object enumerator = null;
             try
             {
@@ -125,7 +125,9 @@ namespace CairoDesktop.Tests
                             entry = source.FindPackage(id, out var stage);
                             stages[stage] = stages.TryGetValue(stage, out int seen) ? seen + 1 : 1;
                         }
-                        catch (COMException ex) { errors++; output.WriteLine("Package lookup HRESULT {0:X8}", ex.HResult); continue; }
+                        catch (Exception ex) when (ex is COMException ||
+                            (ex is InvalidCastException && ex.HResult == unchecked((int)0x80004002)))
+                        { errors++; output.WriteLine("Package lookup HRESULT {0:X8}", ex.HResult); continue; }
                         if (entry?.VerifiedPackage == true) registered++;
                         if (entry?.VerifiedPackage == true && new AppNameResolver().Resolve(new AppNameInput(id, PackagedName: entry.DisplayName)).Source == AppNameSource.PackagedName &&
                             !results.Exists(x => x.Aumid == id || x.DisplayName == entry.DisplayName)) results.Add(entry);
@@ -175,6 +177,18 @@ namespace CairoDesktop.Tests
             finally { Native.PropVariantClear(ref value); Release(store); }
         }
 
+        // AppsFolder is an inventory fixture only, never a production naming source.
+        [ComImport, Guid("7e9fb0d3-919f-4307-ab2e-9b1860310c93"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellItem2
+        {
+            void BindToHandler(IntPtr context, ref Guid handler, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object value);
+            void GetParent(out IShellItem2 parent);
+            void GetDisplayName(uint kind, out IntPtr name);
+            void GetAttributes(uint mask, out uint attributes);
+            void Compare(IShellItem2 other, uint hint, out int order);
+        }
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+        private static extern void SHCreateItemFromParsingName(string name, IntPtr context, [In, MarshalAs(UnmanagedType.LPStruct)] Guid iid, out IShellItem2 item);
         [ComImport, Guid("70629033-e363-4a28-a567-0db78006e6d7"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         private interface IEnumShellItems
         {
