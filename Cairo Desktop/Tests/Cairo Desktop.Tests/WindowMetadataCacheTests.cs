@@ -17,6 +17,56 @@ namespace CairoDesktop.Tests
     {
         private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task VersionFailureWithStableRevisionRetainsPackageAliasAndLeafAndRetries(bool win32)
+        {
+            using var rig = new MetadataCacheRig();
+            var revision = rig.State.Image;
+            rig.State.VersionFailure = win32 ? new System.ComponentModel.Win32Exception(5) : new System.IO.IOException("Synthetic version read denied");
+            var result = await rig.Service.ReadAsync((IntPtr)1, English).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.NotNull(result);
+            Assert.Equal("Draw", result.PackagedName);
+            Assert.Equal("Editor.exe", result.ExecutableLeaf);
+            Assert.Equal("Pending alias", Aliases("Pending alias").Resolve(result).Label);
+            Assert.Null(result.ProductName); Assert.Equal(revision, rig.State.Image);
+            rig.State.VersionFailure = null;
+            Assert.Null((await rig.Service.ReadAsync((IntPtr)1, English)).ProductName);
+            Assert.Equal(1, rig.State.VersionCalls);
+            rig.Time.Advance(TimeSpan.FromSeconds(3));
+            Assert.Equal("Product", (await rig.Service.ReadAsync((IntPtr)1, English)).ProductName);
+            Assert.Equal(2, rig.State.VersionCalls);
+            await rig.Service.WhenIdle.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        [Fact]
+        public async Task VersionFailureWithStableRevisionRetainsStemFallbackAndRetries()
+        {
+            using var rig = new MetadataCacheRig(); rig.State.Aumid = null;
+            rig.State.VersionFailure = new System.IO.IOException("Synthetic version read denied");
+            var result = await rig.Service.ReadAsync((IntPtr)1, English).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.NotNull(result);
+            var label = new AppNameResolver().Resolve(result);
+            Assert.Equal("Editor", label.Label); Assert.Equal(AppNameSource.ExecutableStem, label.Source);
+            rig.State.VersionFailure = null; rig.Time.Advance(TimeSpan.FromSeconds(3));
+            Assert.Equal(AppNameSource.ProductName, new AppNameResolver().Resolve(await rig.Service.ReadAsync((IntPtr)1, English)).Source);
+            Assert.Equal(2, rig.State.VersionCalls);
+        }
+
+        [Fact]
+        public async Task TransientPackageRevisionFailureRetainsIndependentMetadataWhenFinalProbeMatches()
+        {
+            using var rig = new MetadataCacheRig(); rig.State.MissingPackageRevisionAt = 2;
+            var result = await rig.Service.ReadAsync((IntPtr)1, English).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.NotNull(result); Assert.Equal("Draw", result.PackagedName); Assert.Equal("Product", result.ProductName);
+            Assert.Equal("Alias", Aliases("Alias").Resolve(result).Label);
+            Assert.True(rig.State.PackageRevisionReads >= 3);
+            rig.Time.Advance(TimeSpan.FromSeconds(3));
+            Assert.NotNull(await rig.Service.ReadAsync((IntPtr)1, English));
+            Assert.Equal(2, rig.State.PackageCalls);
+        }
+
         [Fact]
         public async Task HundredProductionRequestsCoalesceHeldPackageAndVersionWork()
         {
@@ -66,6 +116,7 @@ namespace CairoDesktop.Tests
         [InlineData(1)]
         [InlineData(2)]
         [InlineData(3)]
+        [InlineData(4)]
         public async Task IdentityOrRevisionChangingDuringHeldReadDiscardsIt(int change)
         {
             using var rig = new MetadataCacheRig();
@@ -80,6 +131,7 @@ namespace CairoDesktop.Tests
                 if (change == 1) rig.State.Started++;
                 if (change == 2) rig.State.Aumid = "Example_abc!Write";
                 if (change == 3) rig.State.PackageRevision = "package-two";
+                if (change == 4) rig.State.Image = rig.State.Image with { FileId = 99 };
             }
             finally
             {

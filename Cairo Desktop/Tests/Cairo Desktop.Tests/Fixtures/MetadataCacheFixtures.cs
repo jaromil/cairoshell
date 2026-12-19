@@ -33,6 +33,8 @@ namespace CairoDesktop.Tests.Fixtures
             internal Action<ImageRevision> BeforeVersion;
             internal string Product = "Product";
             internal string PackageNameOverride;
+            internal Exception VersionFailure;
+            internal int PackageRevisionReads, MissingPackageRevisionAt;
         }
         private sealed class Frame : IWindowIdentitySource
         {
@@ -42,7 +44,8 @@ namespace CairoDesktop.Tests.Fixtures
             public string GetWindowAumid(IntPtr window) => state.Aumid;
             public ProcessIdentity ReadProcess(uint processId) => new ProcessIdentity(null, @"C:\Apps\Editor.exe", state.Started);
             public bool IsProcessCurrent(uint processId, long started) => state.Pid == processId && state.Started == started;
-            public string GetPackageRevision(string exactAumid) => state.PackageRevision;
+            public string GetPackageRevision(string exactAumid) =>
+                Interlocked.Increment(ref state.PackageRevisionReads) == state.MissingPackageRevisionAt ? null : state.PackageRevision;
             public PackagedIdentity FindPackage(string exactAumid)
             {
                 Interlocked.Increment(ref state.PackageCalls);
@@ -65,6 +68,7 @@ namespace CairoDesktop.Tests.Fixtures
                 public ImageVersionFields ReadVersion()
                 {
                     Interlocked.Increment(ref state.VersionCalls); state.BeforeVersion?.Invoke(initial);
+                    if (state.VersionFailure != null) throw state.VersionFailure;
                     return new ImageVersionFields(product, "Description");
                 }
                 public void Dispose() { }

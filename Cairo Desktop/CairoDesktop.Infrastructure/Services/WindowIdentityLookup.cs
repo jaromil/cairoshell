@@ -107,15 +107,32 @@ namespace CairoDesktop.Infrastructure.Services
         }
 
         internal AppNameInput ReadMetadata(WindowMetadataKey key, CancellationToken token = default)
+            => ReadMetadata(key, out _, token);
+
+        internal AppNameInput ReadMetadata(WindowMetadataKey key, out bool incomplete, CancellationToken token = default)
         {
+            incomplete = false;
             token.ThrowIfCancellationRequested();
             var package = IsPackageAumid(key.ExactAumid) ? Optional(() => source.FindPackage(key.ExactAumid)) : null;
             token.ThrowIfCancellationRequested();
             string packagedName = package?.VerifiedPackage == true && string.Equals(package.Aumid, key.ExactAumid, StringComparison.Ordinal) ? package.DisplayName : null;
             var image = key.ImageRevision != null ? files?.Read(key.ImagePath) : null;
             token.ThrowIfCancellationRequested();
-            if (key.ImageRevision != null && image?.Revision != key.ImageRevision || key.PackageRevision != null &&
-                !string.Equals(key.PackageRevision, Optional(() => source.GetPackageRevision(key.ExactAumid)), StringComparison.Ordinal)) return null;
+            if (key.ImageRevision != null)
+            {
+                // A failed optional version query is not evidence that the file
+                // changed. Preserve independent identity/name inputs while still
+                // discarding an observed replacement and requiring final validation.
+                var revision = image?.Revision ?? files?.ReadRevision(key.ImagePath);
+                if (revision != null && revision != key.ImageRevision) return null;
+                incomplete = image == null;
+            }
+            if (key.PackageRevision != null)
+            {
+                string revision = Optional(() => source.GetPackageRevision(key.ExactAumid));
+                if (revision != null && !string.Equals(key.PackageRevision, revision, StringComparison.Ordinal)) return null;
+                incomplete |= revision == null;
+            }
             var path = key.ImagePath;
             string leaf = path?.Substring(Math.Max(path.LastIndexOf('\\'), path.LastIndexOf('/')) + 1);
             var input = new AppNameInput(key.ExactAumid, leaf, packagedName);
