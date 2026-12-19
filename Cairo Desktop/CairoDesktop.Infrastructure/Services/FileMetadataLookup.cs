@@ -46,6 +46,15 @@ namespace CairoDesktop.Infrastructure.Services
         public Task<ImageMetadata> ReadAsync(string path, CancellationToken cancellationToken = default) =>
             Task.Run(() => { cancellationToken.ThrowIfCancellationRequested(); return Read(path); }, cancellationToken);
 
+        internal ImageRevision ReadRevision(string path)
+        {
+            if (!TryImagePath(path, out _)) return null;
+            try { using var lease = source.OpenLocalImage(path); return lease?.ReadRevision(); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is Win32Exception ||
+                ex is ArgumentException || ex is NotSupportedException || ex is EntryPointNotFoundException || ex is DllNotFoundException)
+            { return null; }
+        }
+
         internal ImageMetadata Read(string path)
         {
             if (!TryImagePath(path, out var leaf)) return null;

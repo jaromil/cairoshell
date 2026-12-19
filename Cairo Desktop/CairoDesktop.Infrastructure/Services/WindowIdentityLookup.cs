@@ -18,6 +18,7 @@ namespace CairoDesktop.Infrastructure.Services
         ProcessIdentity ReadProcess(uint processId);
         bool IsProcessCurrent(uint processId, long started);
         PackagedIdentity FindPackage(string exactAumid);
+        string GetPackageRevision(string exactAumid) => null;
     }
 
     internal sealed record ProcessIdentity(string Aumid, string ImagePath, long Started)
@@ -33,6 +34,18 @@ namespace CairoDesktop.Infrastructure.Services
     public sealed record WindowIdentitySnapshot(uint ProcessId, long ProcessStarted, string ImagePath, AppNameInput Name, ImageRevision ImageRevision = null)
     {
         public override string ToString() => nameof(WindowIdentitySnapshot);
+    }
+
+    internal sealed record WindowMetadataKey(string ExactAumid, string ImagePath, ImageRevision ImageRevision, string PackageRevision, string Culture)
+    {
+        public override string ToString() => nameof(WindowMetadataKey);
+    }
+    internal sealed record WindowMetadataCapture(IntPtr Window, uint ProcessId, long ProcessStarted, string WindowAumid,
+        string ProcessAumid, string ImagePath, ImageRevision ImageRevision, string PackageRevision)
+    {
+        internal WindowMetadataKey Key(string culture) => new WindowMetadataKey(
+            string.IsNullOrEmpty(WindowAumid) ? ProcessAumid : WindowAumid, ImagePath, ImageRevision, PackageRevision, culture);
+        public override string ToString() => nameof(WindowMetadataCapture);
     }
 
     /// <summary>Reads optional metadata on a worker. It never reads window text.
@@ -64,12 +77,52 @@ namespace CairoDesktop.Infrastructure.Services
             var path = process?.ImagePath;
             var image = files?.Read(path);
             if (Optional(() => source.GetProcessId(window)) != pid ||
+                !string.Equals(windowId, Optional(() => source.GetWindowAumid(window)), StringComparison.Ordinal) ||
                 (process != null && !Optional(() => source.IsProcessCurrent(pid, process.Started)))) return Empty();
             // A host basename remains recognizable to the L1 host policy, never a child's name.
             var leaf = path?.Substring(Math.Max(path.LastIndexOf('\\'), path.LastIndexOf('/')) + 1);
             var input = new AppNameInput(id, leaf, name);
             return new WindowIdentitySnapshot(pid, process?.Started ?? 0, path, image?.ApplyTo(input) ?? input, image?.Revision);
         }
+
+        internal WindowMetadataCapture Capture(IntPtr window, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            uint pid = Optional(() => source.GetProcessId(window));
+            token.ThrowIfCancellationRequested();
+            if (pid == 0) return null;
+            string explicitId = Optional(() => source.GetWindowAumid(window));
+            var process = Optional(() => source.ReadProcess(pid));
+            token.ThrowIfCancellationRequested();
+            string exactId = string.IsNullOrEmpty(explicitId) ? process?.Aumid : explicitId;
+            string packageRevision = IsPackageAumid(exactId) ? Optional(() => source.GetPackageRevision(exactId)) : null;
+            token.ThrowIfCancellationRequested();
+            var imageRevision = files?.ReadRevision(process?.ImagePath);
+            token.ThrowIfCancellationRequested();
+            if (Optional(() => source.GetProcessId(window)) != pid ||
+                !string.Equals(explicitId, Optional(() => source.GetWindowAumid(window)), StringComparison.Ordinal) ||
+                process != null && !Optional(() => source.IsProcessCurrent(pid, process.Started))) return null;
+            return new WindowMetadataCapture(window, pid, process?.Started ?? 0, explicitId, process?.Aumid,
+                process?.ImagePath, imageRevision, packageRevision);
+        }
+
+        internal AppNameInput ReadMetadata(WindowMetadataKey key, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            var package = IsPackageAumid(key.ExactAumid) ? Optional(() => source.FindPackage(key.ExactAumid)) : null;
+            token.ThrowIfCancellationRequested();
+            string packagedName = package?.VerifiedPackage == true && string.Equals(package.Aumid, key.ExactAumid, StringComparison.Ordinal) ? package.DisplayName : null;
+            var image = key.ImageRevision != null ? files?.Read(key.ImagePath) : null;
+            token.ThrowIfCancellationRequested();
+            if (key.ImageRevision != null && image?.Revision != key.ImageRevision || key.PackageRevision != null &&
+                !string.Equals(key.PackageRevision, Optional(() => source.GetPackageRevision(key.ExactAumid)), StringComparison.Ordinal)) return null;
+            var path = key.ImagePath;
+            string leaf = path?.Substring(Math.Max(path.LastIndexOf('\\'), path.LastIndexOf('/')) + 1);
+            var input = new AppNameInput(key.ExactAumid, leaf, packagedName);
+            return image?.ApplyTo(input) ?? input;
+        }
+
+        internal bool IsCurrent(WindowMetadataCapture capture, CancellationToken token = default) => capture != null && Capture(capture.Window, token) == capture;
 
         internal static bool IsPackageAumid(string id)
         {

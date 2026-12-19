@@ -46,10 +46,16 @@ namespace CairoDesktop.Tests
                     Assert.Equal(entry.DisplayName, snapshot.Name.PackagedName);
                     Assert.Equal(AppNameSource.PackagedName, new AppNameResolver().Resolve(snapshot.Name).Source);
                     Assert.Equal((uint)Environment.ProcessId, snapshot.ProcessId);
+                    Assert.False(string.IsNullOrEmpty(source.GetPackageRevision(entry.Aumid)));
+                    var fresh = lookup.Capture(window);
+                    Assert.NotNull(fresh);
+                    Assert.Equal(entry.DisplayName, lookup.ReadMetadata(fresh.Key(System.Globalization.CultureInfo.CurrentUICulture.Name)).PackagedName);
+                    Assert.True(lookup.IsCurrent(fresh));
                 }
                 Assert.NotEqual(entries[0].Aumid, entries[1].Aumid);
                 Assert.NotEqual(entries[0].DisplayName, entries[1].DisplayName);
                 output.WriteLine("PASS two genuine registered localized app entries; explicit HWND IDs on one process; exact AppsFolder metadata.");
+                output.WriteLine("PASS GetPackagesByPackageFamily fresh revisions and metadata capture/read/revalidation for both genuine entries.");
                 SetId(windows[0], null);
                 Assert.Null(source.GetWindowAumid(windows[0]));
                 var classic = lookup.Read(windows[0]);
@@ -95,7 +101,7 @@ namespace CairoDesktop.Tests
             output.WriteLine("PASS all owned HWND properties cleared to VT_EMPTY and windows destroyed; no retained native resources.");
         }
 
-        private List<PackagedIdentity> FindRegisteredEntries(WindowsIdentitySource source)
+        internal List<PackagedIdentity> FindRegisteredEntries(WindowsIdentitySource source)
         {
             var results = new List<PackagedIdentity>();
             int total = 0, eligible = 0, registered = 0, errors = 0;

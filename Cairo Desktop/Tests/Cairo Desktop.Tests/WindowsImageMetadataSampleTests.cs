@@ -2,10 +2,13 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using CairoDesktop.Common;
 using CairoDesktop.Infrastructure.Services;
 using Microsoft.Win32.SafeHandles;
@@ -20,7 +23,7 @@ namespace CairoDesktop.Tests
         public WindowsImageMetadataSampleTests(ITestOutputHelper output) => this.output = output;
 
         [Fact]
-        public void HostedWindowsFileMetadataSample()
+        public async Task HostedWindowsFileMetadataSample()
         {
             if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
                 Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
@@ -115,6 +118,39 @@ namespace CairoDesktop.Tests
                 Assert.Equal(opens, source.Opens);
                 Assert.Equal(source.Acquired, source.Disposed);
                 output.WriteLine("PASS network and shortcut inputs rejected before adapter calls; all acquired leases disposed; binaries never launched.");
+                List<PackagedIdentity> registered;
+                var inventoryCulture = CultureInfo.GetCultureInfo(CultureInfo.CurrentUICulture.Name);
+                using (var apartment = new WindowsIdentitySource.ComApartment())
+                    registered = new WindowsIdentitySampleTests(output).FindRegisteredEntries(new WindowsIdentitySource());
+                Assert.Equal(2, registered.Count);
+                foreach (var entry in registered)
+                {
+                    var frame = new NativeFrame(entry.Aumid, image);
+                    Assert.False(string.IsNullOrEmpty(frame.GetPackageRevision(entry.Aumid)));
+                    var counted = new CountedSource();
+                    using var service = new WindowMetadataService(new WindowIdentityLookup(frame, new FileMetadataLookup(counted)), null, 128, 256, TimeProvider.System);
+                    var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    using var release = new ManualResetEventSlim();
+                    counted.BeforeVersion = () => { entered.TrySetResult(); Assert.True(release.Wait(TimeSpan.FromSeconds(30))); };
+                    var reads = Enumerable.Range(0, 100).Select(_ => service.ReadAsync((IntPtr)1, inventoryCulture)).ToArray();
+                    try
+                    {
+                        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                        Assert.True(SpinWait.SpinUntil(() => service.PendingMetadataWaiters == 100, TimeSpan.FromSeconds(30)));
+                        Assert.Equal(1, frame.PackageCalls); Assert.Equal(1, counted.Versions);
+                    }
+                    finally
+                    {
+                        release.Set();
+                        try { await Task.WhenAll(reads).WaitAsync(TimeSpan.FromSeconds(30)); }
+                        finally { service.Dispose(); await service.WhenIdle.WaitAsync(TimeSpan.FromSeconds(30)); }
+                    }
+                    foreach (var result in await Task.WhenAll(reads))
+                    { Assert.NotNull(result); Assert.Equal(entry.Aumid, result.ExactAumid); Assert.Equal(entry.DisplayName, result.PackagedName); Assert.Equal("Replacement", result.ProductName); }
+                    Assert.Equal(1, frame.PackageCalls); Assert.Equal(1, counted.Versions);
+                    Assert.Equal(counted.Acquired, counted.Disposed);
+                }
+                output.WriteLine("PASS production cache: both genuine package revisions; 100 held concurrent joins each; one native AppInfo read and one FileVersionInfo query per entry; all callers and leases settled.");
             }
             finally
             {
@@ -127,13 +163,14 @@ namespace CairoDesktop.Tests
         private sealed class CountedSource : IImageMetadataSource
         {
             internal int Opens, Acquired, Versions, Disposed;
+            internal Action BeforeVersion;
             private readonly WindowsImageMetadataSource source = new WindowsImageMetadataSource();
             public IImageMetadataLease OpenLocalImage(string path)
             {
-                Opens++;
+                Interlocked.Increment(ref Opens);
                 var lease = source.OpenLocalImage(path);
                 if (lease == null) return null;
-                Acquired++;
+                Interlocked.Increment(ref Acquired);
                 return new CountedLease(this, lease);
             }
             private sealed class CountedLease : IImageMetadataLease
@@ -142,9 +179,23 @@ namespace CairoDesktop.Tests
                 private readonly IImageMetadataLease lease;
                 internal CountedLease(CountedSource owner, IImageMetadataLease lease) { this.owner = owner; this.lease = lease; }
                 public ImageRevision ReadRevision() => lease.ReadRevision();
-                public ImageVersionFields ReadVersion() { owner.Versions++; return lease.ReadVersion(); }
-                public void Dispose() { owner.Disposed++; lease.Dispose(); }
+                public ImageVersionFields ReadVersion() { Interlocked.Increment(ref owner.Versions); owner.BeforeVersion?.Invoke(); return lease.ReadVersion(); }
+                public void Dispose() { Interlocked.Increment(ref owner.Disposed); lease.Dispose(); }
             }
+        }
+
+        private sealed class NativeFrame : IWindowIdentitySource
+        {
+            private readonly WindowsIdentitySource source = new WindowsIdentitySource();
+            private readonly string aumid, image;
+            internal int PackageCalls;
+            internal NativeFrame(string aumid, string image) { this.aumid = aumid; this.image = image; }
+            public uint GetProcessId(IntPtr window) => (uint)Environment.ProcessId;
+            public string GetWindowAumid(IntPtr window) => aumid;
+            public ProcessIdentity ReadProcess(uint processId) => source.ReadProcess(processId) with { ImagePath = image };
+            public bool IsProcessCurrent(uint processId, long started) => source.IsProcessCurrent(processId, started);
+            public string GetPackageRevision(string id) => source.GetPackageRevision(id);
+            public PackagedIdentity FindPackage(string id) { Interlocked.Increment(ref PackageCalls); return source.FindPackage(id); }
         }
 
         private static void CreateFixture(string path, string product, string description)

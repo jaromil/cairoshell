@@ -5,6 +5,9 @@
   ],
   "minimumLinePercent": 80,
   "newLogic": [
+    "Cairo Desktop/CairoDesktop.Infrastructure/Services/MetadataWorkCache.cs",
+    "Cairo Desktop/CairoDesktop.Infrastructure/Services/WindowMetadataService.cs",
+    "Cairo Desktop/CairoDesktop.Infrastructure/Services/WindowLabelSession.cs",
     "Cairo Desktop/CairoDesktop.Infrastructure/Services/FileMetadataLookup.cs",
     "Cairo Desktop/CairoDesktop.Infrastructure/Services/WindowsImageMetadataSource.cs",
     "Cairo Desktop/CairoDesktop.Infrastructure/Services/WindowIdentityLookup.cs",

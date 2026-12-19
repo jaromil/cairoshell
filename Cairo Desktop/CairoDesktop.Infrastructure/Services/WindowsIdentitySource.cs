@@ -53,6 +53,7 @@ namespace CairoDesktop.Infrastructure.Services
         internal enum PackageStage { InvalidKey, ApiReady, ExactEntry, PackageFamily, Registered }
 
         public PackagedIdentity FindPackage(string exactAumid) => FindPackage(exactAumid, out _);
+        public string GetPackageRevision(string exactAumid) => WindowsPackageRevision.Read(exactAumid);
 
         internal PackagedIdentity FindPackage(string exactAumid, out PackageStage stage)
         {

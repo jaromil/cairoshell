@@ -115,3 +115,60 @@ desktop, profile or user files are sampled.
 API contracts: [window property store](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shgetpropertystoreforwindow),
 [process AUMID](https://learn.microsoft.com/en-us/windows/win32/api/appmodel/nf-appmodel-getapplicationusermodelid),
 [AppInfo](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.appinfo).
+
+## Bounded work and publication
+
+UI consumers use the registered `WindowMetadataService` singleton and an owned
+`WindowLabelSession`. The low-level lookup APIs remain available for focused
+native checks; no layout or binding should invoke or wait for them. The service
+admits at most 256 requests/probes and holds at most 128 metadata entries,
+including pending work. There is no unbounded queue. When every slot is busy, a
+new distinct request receives no metadata and retains a safe placeholder until
+the owner's next refresh. Completed entries are evicted in access order; pending
+native calls retain their slots until they settle, even if all callers cancel.
+
+Each worker captures current HWND/process identity, process creation time,
+file ID/length/write revision and registered package revision before consulting
+the cache. Metadata keys contain the exact AUMID, image path/revision, package
+revision and UI culture; they contain no window objects or alias revision.
+`GetPackagesByPackageFamily` supplies a bounded, sorted set of current-user
+package full names as an opaque registration revision. Names are still obtained
+only through exact AppInfo lookup. Registration/file/identity is checked again
+after metadata work, including same-PID HWND AUMID changes. Culture is applied
+within the worker and restored afterward. Missing or unusable metadata expires
+after two seconds using L1's validator; a missing package name expires even when
+file metadata is present. Unknown package revisions also force short expiration.
+
+The caller owns `ApplicationNameState` and calls `Invalidate()` on its UI thread
+before changing a window lifetime or identity. This immediately restores its
+safe localized placeholder and advances the generation. The session holds this
+state weakly, and queued posts hold a weak session reference. Each refresh,
+alias update and final result reserves a new publication ticket; UI delivery
+checks both the owner generation and ticket atomically. A reverse-delivered
+placeholder cannot overwrite a final result. Property notifications run outside
+service, session and state locks. Dispatcher shutdown may discard a post; it
+never causes publication on a worker thread. Refresh completion means the
+result was queued, not that WPF has painted it.
+
+`UpdateAliases` accepts a newer immutable resolver/revision, resolves retained
+metadata immediately without native I/O, and applies the latest resolver when
+an outstanding identity request finishes. Equal or older alias revisions are
+idempotent. Owners must pass their localized generic resolver at construction.
+Actual taskbar bindings and lifetime notifications are wired in L3.
+
+Host `ApplicationStopping` cancels outstanding requests even when shutdown
+cannot dispose the host. Session/service disposal invalidates publication and
+never waits for blocked native I/O. A native operation already in progress may
+finish later, but its lease is released and its abandoned result cannot be
+inserted or published. Caller cancellation does not cancel surviving callers
+sharing the same key. No window is kept alive by native work or queued posts.
+
+Deterministic tests hold real production request paths behind barriers, verify
+all 100 joins before release, and cover reuse, revisions, culture, alias-only
+refresh, out-of-order results, reverse UI delivery, weak target collection,
+admission limits, missed metadata, cancellation, reentrancy and shutdown without
+host disposal. The guarded native samples exercise registration revision lookup
+for both genuine package entries, then 100 joined production requests per entry,
+counting one native AppInfo read and one FileVersionInfo query with all leases
+settled. The native revision adapter remains separate from deterministic cache
+and publication files, which keep the ordinary 80% coverage floor.
