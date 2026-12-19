@@ -69,7 +69,7 @@ namespace CairoDesktop.Infrastructure.Services
             ownerGeneration = target.Generation;
             this.dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher)); this.resolver = resolver;
         }
-        public Task RefreshAsync(CultureInfo culture)
+        public Task RefreshAsync(CultureInfo culture, bool resetPlaceholder = true)
         {
             SendOrPostCallback post;
             long request, generation;
@@ -82,7 +82,7 @@ namespace CairoDesktop.Infrastructure.Services
                 request = ++epoch; generation = state.Generation;
                 ownerGeneration = generation;
                 metadata = null; ++view;
-                post = Prepare(request, view, generation, resolver.Resolve(new AppNameInput()));
+                post = resetPlaceholder ? Prepare(request, view, generation, resolver.Resolve(new AppNameInput())) : null;
                 token = pending.Token;
             }
             Dispatch(post);
