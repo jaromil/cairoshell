@@ -10,6 +10,55 @@ namespace CairoDesktop.Tests
     public sealed class AppNameResolutionTests
     {
         [Theory]
+        [InlineData("--private")]
+        [InlineData("-Embedding")]
+        [InlineData("--user-data-dir")]
+        [InlineData("(v2)")]
+        [InlineData("(x64)")]
+        [InlineData("Editor (v2 beta)")]
+        [InlineData("Editor (v2) Preview")]
+        [InlineData("Microsoft Office 16")]
+        [InlineData("[v2]")]
+        [InlineData("Editor [x64] Preview")]
+        [InlineData("Editor(v2)")]
+        public void UnsafeTokensAdvanceMetadataRejectAliasesAndValidateFallback(string unsafeText)
+        {
+            var resolver = new AppNameResolver(genericLabel: "Anwendung");
+            Assert.Equal(new AppNameResult("Good", AppNameSource.FileDescription),
+                resolver.Resolve(new AppNameInput(ProductName: unsafeText, FileDescription: "Good")));
+            Assert.Equal(new AppNameResult("Good", AppNameSource.ProductName),
+                resolver.Resolve(new AppNameInput("Example!App", PackagedName: unsafeText, ProductName: "Good")));
+            Assert.Equal(new AppNameResult("Anwendung", AppNameSource.Generic),
+                resolver.Resolve(new AppNameInput(ProductName: unsafeText, FileDescription: unsafeText)));
+            Assert.Equal(new AppNameResult("Application", AppNameSource.Generic),
+                new AppNameResolver(genericLabel: unsafeText).Resolve(new AppNameInput()));
+            Assert.Contains("executables[0]", Assert.Throws<ArgumentException>(() => new AppNameAliases(executables:
+                new Dictionary<string, string> { ["Code.exe"] = unsafeText })).Message);
+            Assert.Contains("aumids[0]", Assert.Throws<ArgumentException>(() => new AppNameAliases(aumids:
+                new Dictionary<string, string> { ["Example!App"] = unsafeText })).Message);
+        }
+
+        [Theory]
+        [InlineData("7-Zip")]
+        [InlineData("1Password")]
+        [InlineData("x64dbg")]
+        [InlineData("v2rayN")]
+        [InlineData("Version Control")]
+        [InlineData("Vision2")]
+        [InlineData("Editor Preview")]
+        public void TokenBoundariesPreserveBrandWordsAndMeaningfulDigits(string brand)
+        {
+            Assert.Equal(new AppNameResult(brand, AppNameSource.ProductName),
+                new AppNameResolver().Resolve(new AppNameInput(ProductName: brand)));
+            var resolver = new AppNameResolver(new AppNameAliases(executables:
+                new Dictionary<string, string> { ["Example.exe"] = brand }));
+            Assert.Equal(new AppNameResult(brand, AppNameSource.UserExecutableAlias),
+                resolver.Resolve(new AppNameInput(ExecutableLeaf: "Example.exe")));
+            Assert.Equal(new AppNameResult(brand, AppNameSource.Generic),
+                new AppNameResolver(genericLabel: brand).Resolve(new AppNameInput()));
+        }
+
+        [Theory]
         [InlineData(0, AppNameSource.UserAumidAlias, "User exact")]
         [InlineData(1, AppNameSource.UserExecutableAlias, "User leaf")]
         [InlineData(2, AppNameSource.ShippedAumidAlias, "Shipped exact")]

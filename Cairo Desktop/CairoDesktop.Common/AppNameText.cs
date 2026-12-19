@@ -25,7 +25,9 @@ namespace CairoDesktop.Common
 
         private static readonly Regex Architecture = new Regex(@"(?:\s+|[-_])\(?(?:x64|x86|64-bit|32-bit)\)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly Regex VersionSuffix = new Regex(@"(?:\s+|[-_])\(?(?:v(?:ersion)?\s*\d+(?:\.\d+){0,3}|\d+(?:\.\d+){1,3})\)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        private static readonly Regex Version = new Regex(@"\d+\.\d+|^v?\d+$|(?:^|[\s_-])(?:v(?:ersion)?\s*\d+|(?:x64|x86|64-bit|32-bit)(?:$|\s))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        // Token boundaries include brackets and punctuation, without matching inside brand words.
+        private static readonly Regex Version = new Regex(@"\d+\.\d+|^\d+$|(?<![\p{L}\p{N}])(?:v(?:ersion)?\s*\d+(?:\.\d+)*(?:(?:alpha|beta|rc)\d*)?|x64|x86|64-bit|32-bit)(?![\p{L}\p{N}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex GenericSuite = new Regex(@"^(?:Microsoft Office|Office|Microsoft Windows|Windows|Microsoft 365)(?:\s+v?\d+(?:\.\d+)*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly Regex Document = new Regex(@"\.(?:exe|dll|lnk|doc[xm]?|xls[xmb]?|ppt[xm]?|pdf|txt|rtf|csv|odt|ods|odp|html?|json|xml|toml|zip|png|jpe?g|eml|msg|md|ya?ml)(?![\p{L}\p{N}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         internal static bool HasUnsafeUnicode(string value)
@@ -73,8 +75,9 @@ namespace CairoDesktop.Common
                 prior = normalized;
                 normalized = VersionSuffix.Replace(Architecture.Replace(normalized, ""), "").Trim();
             } while (prior != normalized);
+            string genericName = Regex.Replace(normalized, "[®™©]", "");
             if (UnsafeSyntax(normalized) || Version.IsMatch(normalized) ||
-                (Generic.Contains(Regex.Replace(normalized, "[®™©]", "")) && !(genericFallback && normalized == "Application")) ||
+                ((Generic.Contains(genericName) || GenericSuite.IsMatch(genericName)) && !(genericFallback && normalized == "Application")) ||
                 new StringInfo(normalized).LengthInTextElements > MaximumTextElements ||
                 !ContainsLetter(normalized)) return false;
             label = normalized;
@@ -83,7 +86,7 @@ namespace CairoDesktop.Common
 
         private static bool UnsafeSyntax(string text) =>
             text.IndexOfAny(new[] { '/', '\\', ':', '"', '<', '>', '|', '?', '*', '@', '!', '=', ';', '$', '%', '&', '`', '{', '}' }) >= 0 ||
-            text.Contains(" --", StringComparison.Ordinal) || text.Contains(" -", StringComparison.Ordinal) || Document.IsMatch(text);
+            text.StartsWith('-') || text.Contains(" --", StringComparison.Ordinal) || text.Contains(" -", StringComparison.Ordinal) || Document.IsMatch(text);
 
         private static bool ContainsLetter(string text)
         {
