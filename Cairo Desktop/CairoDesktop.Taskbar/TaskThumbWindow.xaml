@@ -3,7 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:CairoDesktop.Taskbar"
         xmlns:converters="clr-namespace:CairoDesktop.Taskbar.Converters" 
-        Title="TaskThumbWindow"
+        xmlns:presentation="clr-namespace:CairoDesktop.Taskbar.SupportingClasses"
+        xmlns:l10n="clr-namespace:CairoDesktop.Common.Localization;assembly=CairoDesktop.Common"
+        Title="{Binding Path=(presentation:TaskNameBinding.DisplayName), FallbackValue={x:Static l10n:DisplayString.sSettings_Taskbar_GroupByApplication}}"
+        AutomationProperties.Name="{Binding Path=(presentation:TaskNameBinding.AccessibleName), FallbackValue={x:Static l10n:DisplayString.sSettings_Taskbar_GroupByApplication}}"
         SizeToContent="WidthAndHeight"
         Focusable="False"
         ShowActivated="False"
@@ -49,18 +52,23 @@
         </Border.Triggers>
         <Border Name="bdrThumbInner"
                 Style="{StaticResource TaskThumbWindowInnerBorderStyle}">
-            <ItemsControl ItemsSource="{Binding WindowGroup}">
+            <presentation:TaskThumbnailItems ItemsSource="{Binding WindowGroup}" AutomationProperties.Name="{Binding Path=(presentation:TaskNameBinding.AccessibleName)}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <local:TaskThumbnail ThumbWindow="{Binding ElementName=ThumbWindow}" />
+                        <local:TaskThumbnail ThumbWindow="{Binding RelativeSource={RelativeSource AncestorType={x:Type local:TaskThumbWindow}}}" />
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <StackPanel Orientation="{Binding ElementName=ThumbWindow, Path=ShowThumbnails, Converter={StaticResource orientationConverter}}"></StackPanel>
+                        <StackPanel Orientation="{Binding RelativeSource={RelativeSource AncestorType={x:Type local:TaskThumbWindow}}, Path=ShowThumbnails, Converter={StaticResource orientationConverter}}"></StackPanel>
                     </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
-            </ItemsControl>
+                <ItemsControl.ItemContainerStyle>
+                    <Style TargetType="ContentPresenter">
+                        <Setter Property="presentation:TaskNameBinding.Enabled" Value="True" />
+                    </Style>
+                </ItemsControl.ItemContainerStyle>
+            </presentation:TaskThumbnailItems>
         </Border>
     </Border>
 </Window>

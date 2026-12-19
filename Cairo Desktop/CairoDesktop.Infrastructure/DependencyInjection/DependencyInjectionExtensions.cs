@@ -20,6 +20,9 @@ namespace CairoDesktop.Infrastructure.DependencyInjection
             services.AddSingleton<ShellManagerService>();
             services.AddSingleton<ICommandService, CommandService>();
             services.AddSingleton<IWindowManager, WindowManager>();
+            services.AddSingleton<WindowIdentityLookup>();
+            services.AddSingleton<FileMetadataLookup>();
+            services.AddSingleton<WindowMetadataService>();
 
             return services;
         }

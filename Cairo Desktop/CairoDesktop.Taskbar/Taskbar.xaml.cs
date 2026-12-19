@@ -26,6 +26,8 @@ namespace CairoDesktop.Taskbar
         private readonly ShellManager _shellManager;
         internal readonly ICommandService _commandService;
         private readonly Settings _settings;
+        internal Settings TaskbarSettings => _settings;
+        internal TaskDisplayNames TaskNames { get; }
         private ICollectionView _taskbarItems;
 
         // display properties
@@ -75,7 +77,9 @@ namespace CairoDesktop.Taskbar
             Settings settings,
             AppBarScreen screen,
             AppBarEdge edge,
-            int modeSetting) 
+            int modeSetting,
+            TaskDisplayNames names = null,
+            TaskCategoryNames categories = null)
             : base(cairoApplication, shellManager, windowManager, screen, edge, modeSetting, 0)
         {
             object taskBarWindowAllowsTransparencyResource = TryFindResource("TaskBarWindowAllowsTransparency");
@@ -83,6 +87,10 @@ namespace CairoDesktop.Taskbar
                 AllowsTransparency = resourceValue;
 
             InitializeComponent();
+            TaskNames = names;
+            TasksList.Names = TasksList2.Names = names;
+            TasksList.Settings = TasksList2.Settings = settings;
+            TasksList.Categories = TasksList2.Categories = categories;
             _appGrabber = appGrabber;
             _desktopManager = desktopManager;
             _shellManager = shellManager;

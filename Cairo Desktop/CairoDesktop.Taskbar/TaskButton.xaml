@@ -2,6 +2,8 @@
 <UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" 
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" 
              xmlns:l10n="clr-namespace:CairoDesktop.Common.Localization;assembly=CairoDesktop.Common"
+             xmlns:presentation="clr-namespace:CairoDesktop.Taskbar.SupportingClasses"
+             presentation:TaskNameBinding.Enabled="True"
              x:Class="CairoDesktop.Taskbar.TaskButton"
              x:Name="UserControl"
              xmlns:converters="clr-namespace:CairoDesktop.Taskbar.Converters" 
@@ -14,7 +16,8 @@
     </UserControl.Resources>
     <Button x:Name="btn"
             Click="btnClick"
-            ToolTip="{Binding Path=Title, Mode=OneWay}"
+            ToolTip="{Binding ElementName=UserControl, Path=(presentation:TaskNameBinding.DisplayName)}"
+            AutomationProperties.Name="{Binding ElementName=UserControl, Path=(presentation:TaskNameBinding.AccessibleName)}"
             ToolTipService.Placement="Top"
             MouseUp="btn_MouseUp" 
             ContextMenuOpening="ContextMenu_Opening"
@@ -94,6 +97,7 @@
                          Value="{Binding Path=ProgressValue, Mode=OneWay}" 
                          Style="{StaticResource TaskbarProgressBar}" />
             <Image Source="{Binding Path=Icon, Mode=OneWay, FallbackValue={StaticResource NullIcon}, TargetNullValue={StaticResource NullIcon}}"
+                   AutomationProperties.Name="{Binding ElementName=UserControl, Path=(presentation:TaskNameBinding.AccessibleName)}"
                    Name="imgIcon"
                    Width="16"
                    Height="16"
@@ -106,10 +110,11 @@
                 <Image Source="{Binding Path=OverlayIcon, Mode=OneWay}"
                        Width="16"
                        Height="16"
-                       ToolTip="{Binding Path=OverlayIconDescription, Mode=OneWay}"/>
+                       ToolTip="{Binding ElementName=UserControl, Path=(presentation:TaskNameBinding.DisplayName)}"
+                       AutomationProperties.Name="{Binding ElementName=UserControl, Path=(presentation:TaskNameBinding.AccessibleName)}"/>
             </StackPanel>
             <TextBlock Name="WinTitle" 
-                       Text="{Binding Path=Title, Mode=OneWay}"
+                       Text="{Binding ElementName=UserControl, Path=(presentation:TaskNameBinding.DisplayName)}"
                        Style="{StaticResource TaskbarButtonTitle}"
                        Grid.Column="1" />
         </Grid>

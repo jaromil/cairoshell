@@ -48,10 +48,11 @@ namespace CairoDesktop.Testing
             if (!options.ContainsKey("reviewed") || RuntimeInformation.ProcessArchitecture != Architecture.X64 || !OperatingSystem.IsWindows() ||
                 Env("GITHUB_ACTIONS") != "true" || Env("RUNNER_ENVIRONMENT") != "github-hosted" || Env("RUNNER_OS") != "Windows" || Env("RUNNER_ARCH") != "X64" || Env("ImageOS") != "win22" || Env("GITHUB_EVENT_NAME") != "pull_request") throw new InvalidOperationException("Hosted Windows AMD64 guard");
             string repo = options["trusted-repository"], head = options["reviewed-head"];
-            if ((options["component"] != "DesktopIcons" && options["component"] != "StacksScroller" && options["component"] != "SettingsUpdates") || (options["variant"] != "before" && options["variant"] != "after") || (options["component"] == "SettingsUpdates" && options["variant"] != "after")) throw new InvalidOperationException("Scenario selection");
+            if ((options["component"] != "DesktopIcons" && options["component"] != "StacksScroller" && options["component"] != "SettingsUpdates" && options["component"] != "TaskbarNames") || (options["variant"] != "before" && options["variant"] != "after") || ((options["component"] == "SettingsUpdates" || options["component"] == "TaskbarNames") && options["variant"] != "after")) throw new InvalidOperationException("Scenario selection");
             if (options["resolution"] != "1366x768" && options["resolution"] != "1920x1080") throw new InvalidOperationException("Resolution selection");
             if (options["load-mode"] != "cold" && options["load-mode"] != "stable") throw new InvalidOperationException("Load mode");
             if (options["component"] == "SettingsUpdates" && options["load-mode"] != "cold") throw new InvalidOperationException("Settings load mode");
+            if (options["component"] == "TaskbarNames" && options["load-mode"] != "cold") throw new InvalidOperationException("Task names load mode");
             if (!Regex.IsMatch(head, "^[a-fA-F0-9]{40}$") || repo != Env("GITHUB_REPOSITORY")) throw new InvalidOperationException("Reviewed head");
             using var payload = JsonDocument.Parse(File.ReadAllText(Env("GITHUB_EVENT_PATH")));
             var pr = payload.RootElement.GetProperty("pull_request");
@@ -64,6 +65,7 @@ namespace CairoDesktop.Testing
             string actual = git.StandardOutput.ReadToEnd().Trim();
             git.WaitForExit();
             if (git.ExitCode != 0 || actual != head) throw new InvalidOperationException("Pinned checkout");
+            if (options["component"] == "TaskbarNames") VerifyTaskSource(options["reviewed-source-tree"]);
             string output = Path.GetFullPath(options["output-directory"]);
             string allowed = Path.Combine(Path.GetFullPath(Env("GITHUB_WORKSPACE")), "artifacts", "hosted-desktop") + Path.DirectorySeparatorChar;
             if (!output.StartsWith(allowed, StringComparison.OrdinalIgnoreCase) || Directory.Exists(output) || File.Exists(output)) throw new InvalidOperationException("Fresh output");
@@ -76,11 +78,39 @@ namespace CairoDesktop.Testing
                     if ((Directory.Exists(ancestor) || File.Exists(ancestor)) && (File.GetAttributes(ancestor) & FileAttributes.ReparsePoint) != 0) throw new InvalidOperationException("Linked path");
         }
 
+        private static void VerifyTaskSource(string expected)
+        {
+            if (!Regex.IsMatch(expected, "^[a-f0-9]{40}$")) throw new InvalidOperationException("Reviewed source tree");
+            string index = Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"), "TaskNamesSource-" + Guid.NewGuid().ToString("N") + ".index");
+            try
+            {
+                Git(false, "diff", "--quiet", "HEAD");
+                if (Git(false, "status", "--porcelain", "--untracked-files=normal").Length != 0) throw new InvalidOperationException("Unreviewed working tree");
+                Git(true, "read-tree", "HEAD");
+                Git(true, "update-index", "--force-remove", ".github/workflows/taskbar-names-verify.yml");
+                if (Git(true, "write-tree") != expected) throw new InvalidOperationException("Unreviewed source tree");
+            }
+            finally { if (File.Exists(index)) File.Delete(index); }
+            string Git(bool isolated, params string[] args)
+            {
+                var start = new ProcessStartInfo("git") { UseShellExecute = false, RedirectStandardOutput = true };
+                if (isolated) start.Environment["GIT_INDEX_FILE"] = index;
+                else start.Environment.Remove("GIT_INDEX_FILE");
+                start.ArgumentList.Add("-C"); start.ArgumentList.Add(Environment.GetEnvironmentVariable("GITHUB_WORKSPACE"));
+                foreach (string value in args) start.ArgumentList.Add(value);
+                using var process = Process.Start(start);
+                string result = process.StandardOutput.ReadToEnd().Trim(); process.WaitForExit();
+                if (process.ExitCode != 0) throw new InvalidOperationException("Source tree inspection");
+                return result;
+            }
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static int Launch(Dictionary<string, string> options)
         {
             if (File.Exists(ProfileSettingsPath())) throw new InvalidOperationException("Existing application profile");
-            return options["component"] == "SettingsUpdates" ? SettingsUpdateScenario.Run(options) : ComponentScenario.Run(options);
+            return options["component"] == "SettingsUpdates" ? SettingsUpdateScenario.Run(options) :
+                options["component"] == "TaskbarNames" ? TaskbarNamesScenario.Run(options) : ComponentScenario.Run(options);
         }
 
         // Historical comparison binaries predate the development identity.
