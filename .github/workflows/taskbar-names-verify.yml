@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 env:
-  REVIEWED_SOURCE_TREE: '55d3e80f3689e260f51e0dff6bc6eed53818ac05'
+  REVIEWED_SOURCE_TREE: '3b76de2be555bee3276906bba0bda1017dc3a8d3'
 jobs:
   taskbar-names-low:
     if: >-

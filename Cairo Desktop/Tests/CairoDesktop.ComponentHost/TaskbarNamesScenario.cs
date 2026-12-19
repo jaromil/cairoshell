@@ -102,10 +102,11 @@ namespace CairoDesktop.Testing
                 var popupSource = new ListCollectionView(members);
                 popupSource.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ApplicationWindow.Category)));
                 var bar = new TaskWindowList { Settings = settings, Names = names, Categories = categories, ItemsSource = source, ButtonWidth = 105, Height = 55 };
+                AutomationProperties.SetAutomationId(bar, "taskbar-names-bar");
                 var menu = new TaskWindowList { Settings = settings, Names = names, Categories = categories, ItemsSource = popupSource, PopupMode = true, Width = 460 };
                 var popup = new Popup { PlacementTarget = root, Placement = PlacementMode.Relative, HorizontalOffset = 10, VerticalOffset = 80,
                     AllowsTransparency = true, StaysOpen = true, Child = new Border { Background = (Brush)app.Resources["MenuBackgroundGradient"], Child = menu, Padding = new Thickness(4) } };
-                root.Children.Add(new TextBlock { Text = "Running applications", Margin = new Thickness(3) });
+                root.Children.Add(new TextBlock { Text = "Running applications", Foreground = Brushes.White, Margin = new Thickness(3) });
                 root.Children.Add(bar);
                 var thumbnails = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 360, 0, 0) };
                 foreach (var fixture in new[] { fixtures[0], fixtures[2], fixtures[4] })
@@ -205,14 +206,34 @@ namespace CairoDesktop.Testing
                                 (fixture.Expected == "Word" ? "Documents" : fixture.Expected == "制作" ? "制作" : "Editors") : "PlanB.Fixture." + fixture.Expected;
                             source.Refresh(); popupSource.Refresh();
                             await ComponentScenario.Present(host);
+                            if (mode == 2)
+                            {
+                                // Keep the popup closed: its direct entries must not hide
+                                // absent or indistinguishable combined GroupItem peers.
+                                popup.IsOpen = false;
+                                var originalOrder = source.Cast<ApplicationWindow>().Select(window => window.Handle).ToArray();
+                                var originalOrdinals = members.Cast<ApplicationWindow>().Select(window => names.GetOrdinal(window)).ToArray();
+                                source.Filter = value => !ReferenceEquals(value, fixtures[1].Window);
+                                await ComponentScenario.Present(host);
+                                await CheckCombined(host, root, popup, source, names, "one-firefox", output);
+                                Require(source.Groups.Cast<CollectionViewGroup>().Single(group => group.Items.Contains(fixtures[0].Window)).Items.Count == 1, "One Firefox combined entry");
+                                source.Filter = null;
+                                await ComponentScenario.Present(host);
+                                await CheckCombined(host, root, popup, source, names, "two-firefox", output);
+                                Require(source.Groups.Cast<CollectionViewGroup>().Single(group => group.Items.Contains(fixtures[0].Window)).Items.Count == 2, "Two Firefox combined entries");
+                                Require(originalOrder.SequenceEqual(source.Cast<ApplicationWindow>().Select(window => window.Handle)) && originalOrdinals.SequenceEqual(members.Cast<ApplicationWindow>().Select(window => names.GetOrdinal(window))), "Firefox transitions preserve HWND order and ordinals");
+                            }
                             await Check(host, root, popup, "mode-" + mode, output);
                             settings.ShowTaskbarLabels = false;
                             await ComponentScenario.Present(host);
                             await Check(host, root, popup, "mode-" + mode + "-labels-off", output);
+                            if (mode == 2) await CheckCombined(host, root, popup, source, names, "labels-off", output);
                             Require(Descendants<TextBlock>(bar).Where(block => block.Name == "WinTitle").All(block => block.Visibility == Visibility.Collapsed), "Hidden labels retain safe text");
                             settings.ShowTaskbarLabels = true;
                             if (mode == 2)
                             {
+                                await ComponentScenario.Present(host);
+                                await CheckCombined(host, root, popup, source, names, "labels-restored", output);
                                 stage = "grouped-navigation";
                                 popup.IsOpen = false;
                                 var grouped = Descendants<TaskButton>(bar).First(button => button.WindowGroup?.Count > 1);
@@ -295,6 +316,9 @@ namespace CairoDesktop.Testing
                         popup.IsOpen = true;
                         var direct = Descendants<TaskButton>(bar).First(); var directButton = (Button)direct.FindName("btn");
                         directButton.Focus(); Require(directButton.IsKeyboardFocused, "Task keyboard focus");
+                        var keyboardAutomation = await Uia(host, popup);
+                        Require(keyboardAutomation.Any(value => value.Focused && value.Type == "ControlType.Button" && value.Name == AutomationProperties.GetName(directButton)), "Focused task action observed by real UIA");
+                        File.WriteAllText(Path.Combine(output, "uia-keyboard-focused.json"), JsonSerializer.Serialize(keyboardAutomation, new JsonSerializerOptions { WriteIndented = true }));
                         var focused = Keyboard.FocusedElement;
                         directButton.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
                         Require(host.IsKeyboardFocusWithin && !ReferenceEquals(focused, Keyboard.FocusedElement), "Keyboard moves within task surface");
@@ -363,6 +387,26 @@ namespace CairoDesktop.Testing
             }
         }
 
+        private static async Task CheckCombined(Window host, FrameworkElement root, Popup popup, ListCollectionView source, TaskDisplayNames names, string scenario, string output)
+        {
+            Require(!popup.IsOpen, "Combined UIA check has popup closed");
+            await Check(host, root, popup, "combined-" + scenario, output);
+            var actual = await Uia(host, popup, "taskbar-names-bar");
+            var expected = source.Groups.Cast<CollectionViewGroup>().Select(group =>
+            {
+                var windows = group.Items.Cast<ApplicationWindow>().ToArray();
+                var labels = windows.Select(window => names.GetName(window).Name.Label).Distinct(StringComparer.Ordinal).ToArray();
+                string label = labels.Length == 1 ? labels[0] : "Application";
+                long suffix = windows.Length > 1 ? windows.Length : names.GetOrdinal(windows[0]);
+                return label + " · " + suffix.ToString(CultureInfo.CurrentUICulture);
+            }).ToArray();
+            var groups = actual.Where(value => value.Type == "ControlType.Group").Select(value => value.Name).ToArray();
+            Require(expected.Length > 0 && expected.SequenceEqual(groups), "Combined group peers match safe names and ordinal or count in order");
+            Require(groups.Distinct(StringComparer.Ordinal).Count() == groups.Length, "Combined duplicate labels remain distinguishable");
+            observations.Add(new { scenario = "combined-" + scenario, groupCount = groups.Length, popupClosed = true, orderedNames = groups });
+            File.WriteAllText(Path.Combine(output, "uia-combined-scoped-" + scenario + ".json"), JsonSerializer.Serialize(actual, new JsonSerializerOptions { WriteIndented = true }));
+        }
+
         private static async Task Check(Window host, FrameworkElement root, Popup popup, string scenario, string output)
         {
             var wpf = Text(root).Concat(popup.IsOpen ? Text(popup.Child) : Array.Empty<string>()).ToArray();
@@ -421,8 +465,8 @@ namespace CairoDesktop.Testing
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
                 foreach (var child in Descendants<T>(VisualTreeHelper.GetChild(root, i))) yield return child;
         }
-        private sealed record UiaValue(string Name, string Help, string Id, string Status, string Type, bool Enabled, bool Offscreen);
-        private static async Task<List<UiaValue>> Uia(Window host, Popup popup)
+        private sealed record UiaValue(string Name, string Help, string Id, string Status, string Type, bool Enabled, bool Offscreen, bool Focused);
+        private static async Task<List<UiaValue>> Uia(Window host, Popup popup, string automationId = null)
         {
             var handles = new List<IntPtr> { new WindowInteropHelper(host).Handle };
             if (popup.IsOpen)
@@ -438,11 +482,16 @@ namespace CairoDesktop.Testing
                 foreach (var handle in handles)
                 {
                     var root = AutomationElement.FromHandle(handle);
+                    if (automationId != null)
+                    {
+                        root = root.FindFirst(TreeScope.Subtree, new PropertyCondition(AutomationElement.AutomationIdProperty, automationId));
+                        if (root == null) throw new SurfaceCheckFailure("Taskbar list automation scope");
+                    }
                     foreach (AutomationElement element in root.FindAll(TreeScope.Subtree, System.Windows.Automation.Condition.TrueCondition))
                     {
                         var current = element.Current;
                         if (current.ProcessId != Environment.ProcessId) throw new InvalidOperationException("Foreign automation provider");
-                        values.Add(new UiaValue(current.Name, current.HelpText, current.AutomationId, current.ItemStatus, current.ControlType.ProgrammaticName, current.IsEnabled, current.IsOffscreen));
+                        values.Add(new UiaValue(current.Name, current.HelpText, current.AutomationId, current.ItemStatus, current.ControlType.ProgrammaticName, current.IsEnabled, current.IsOffscreen, current.HasKeyboardFocus));
                     }
                 }
                 return values;

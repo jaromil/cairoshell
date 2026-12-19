@@ -8,6 +8,7 @@
     "Cairo Desktop/CairoDesktop.Taskbar/SupportingClasses/TaskDisplayNames.cs",
     "Cairo Desktop/CairoDesktop.Taskbar/SupportingClasses/TaskCategoryNames.cs",
     "Cairo Desktop/CairoDesktop.Taskbar/SupportingClasses/TaskNameBinding.cs",
+    "Cairo Desktop/CairoDesktop.Taskbar/SupportingClasses/TaskThumbnailItems.cs",
     "Cairo Desktop/CairoDesktop.Infrastructure/Services/MetadataWorkCache.cs",
     "Cairo Desktop/CairoDesktop.Infrastructure/Services/WindowMetadataService.cs",
     "Cairo Desktop/CairoDesktop.Infrastructure/Services/WindowLabelSession.cs",

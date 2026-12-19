@@ -72,7 +72,14 @@ namespace CairoDesktop.Taskbar.SupportingClasses
                     break;
                 case CollectionViewGroup category:
                     // Only the explicit category mode grants provenance to group.Name.
-                    label = categoryMode && categories != null && categories.TryGetLabel(category.Name, out var heading) ? heading : names?.GetDisplayName(category.Items) ?? fallback;
+                    if (categoryMode && categories != null && categories.TryGetLabel(category.Name, out var heading)) label = heading;
+                    else
+                    {
+                        label = names?.GetDisplayName(category.Items) ?? fallback;
+                        // Combined templates expose the GroupItem itself to UIA, rather
+                        // than its button. Match the button's count or stable ordinal.
+                        suffix = category.Items.Count > 1 ? category.Items.Count : names?.GetOrdinal(category.Items.FirstOrDefault()) ?? 0;
+                    }
                     break;
             }
             return (label, suffix > 0 ? label + " · " + suffix.ToString(CultureInfo.CurrentUICulture) : label);

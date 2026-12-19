@@ -120,6 +120,43 @@ namespace CairoDesktop.Tests
             var thumbnailMethod = thumbnailParent.GetType().GetMethod("CreateItemAutomationPeer", BindingFlags.NonPublic | BindingFlags.Instance);
             var thumbnailItem = (AutomationPeer)thumbnailMethod.Invoke(thumbnailParent, new object[] { canary });
             Assert.Equal(Fallback, thumbnailItem.GetName());
+            Assert.Equal(nameof(TaskThumbnail), thumbnailItem.GetClassName());
+            Assert.Equal(AutomationControlType.ListItem, thumbnailItem.GetAutomationControlType());
+        });
+
+        [Fact]
+        public void CombinedGroupPeerMatchesButtonForOneManyAndDuplicateFallbacks() => Sta(() =>
+        {
+            var first = Window("tab-CANARY-L1"); var second = Window("Budget-private-2026.xlsx");
+            var windows = new System.Collections.ObjectModel.ObservableCollection<object> { first, second };
+            using var names = new TaskDisplayNames(windows, null, _ => new IntPtr(7), new QueuedNameContext());
+            var collection = new Group("PlanB.Fixture.Missing", first);
+            var element = new GroupItem { DataContext = collection };
+            TaskNameBinding.SetOwner(element, names); TaskNameBinding.SetEnabled(element, true);
+            element.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            var peer = UIElementAutomationPeer.CreatePeerForElement(element);
+            string firstName = Fallback + " · " + names.GetOrdinal(first);
+            Assert.Equal(firstName, peer.GetName());
+            element.DataContext = new Group("PlanB.Fixture.MissingProcess", second);
+            Assert.Equal(Fallback + " · " + names.GetOrdinal(second), peer.GetName());
+            Assert.NotEqual(firstName, peer.GetName());
+            element.DataContext = collection;
+            collection.Add(second);
+            Assert.Equal(Fallback + " · 2", peer.GetName());
+            using var tasks = new TaskGroup(new System.Collections.ObjectModel.ReadOnlyObservableCollection<object>(windows), names);
+            Assert.Equal(TaskNameBinding.Describe(tasks, names, false).Accessible, peer.GetName());
+            collection.RemoveAt(1);
+            Assert.Equal(firstName, peer.GetName());
+            collection.RemoveAt(0);
+            Assert.Equal(Fallback, peer.GetName());
+            collection.Add(first);
+            TaskNameBinding.SetCategories(element, new TaskCategoryNames(new[] { "Editors" }));
+            TaskNameBinding.SetCategoryMode(element, true);
+            Assert.Equal(firstName, peer.GetName()); // An old opaque key is still untrusted.
+            element.DataContext = new Group("Editors", first, second);
+            Assert.Equal("Editors", peer.GetName()); // Explicit category headings have no task suffix.
+            element.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
+            TaskNameBinding.SetEnabled(element, false);
         });
 
         [Fact]
@@ -168,6 +205,7 @@ namespace CairoDesktop.Tests
         {
             internal Group(object name, params object[] items) : base(name) { foreach (var item in items) Add(item); }
             internal void Add(object item) { ProtectedItems.Add(item); ProtectedItemCount = ProtectedItems.Count; }
+            internal void RemoveAt(int index) { ProtectedItems.RemoveAt(index); ProtectedItemCount = ProtectedItems.Count; }
             public override bool IsBottomLevel => true;
         }
         private sealed class UnsafeStringification
