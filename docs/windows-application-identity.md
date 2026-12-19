@@ -4,7 +4,8 @@
 composition root. `ReadAsync` moves all optional Windows metadata work to a
 worker and returns a snapshot. A consumer must check its own HWND lifetime and
 current identity before publishing that snapshot. No live bindings change here.
-File version metadata and the bounded metadata cache are separate follow-on work.
+File version metadata is supplied by the registered `FileMetadataLookup` singleton.
+The bounded metadata cache remains follow-on work.
 
 The source boundary belongs to the lookup, is internal, and is replaced by
 controlled window/process/package sources in the application tests. Native calls
@@ -59,6 +60,57 @@ Native results are established only by the exact hosted candidate's TRX, not
 by cross-compilation or deterministic Linux checks. No desktop shell is launched and no
 operator desktop, installed profile or package registration is modified.
 An owned hidden `cmd.exe` child exercises exit during lookup and is always reaped.
+
+## Local image metadata
+
+`FileMetadataLookup.ReadAsync` runs its reads on a worker; the window lookup calls
+its synchronous worker implementation within its own worker operation. It passes
+only the executable leaf, ProductName and FileDescription into L1, together with
+the previously verified optional exact AUMID and packaged name. Versions and
+paths never enter the naming policy. The returned volume/file ID, length and
+last-write time form a revision for subsequent cache work. The window's process
+identity is revalidated after the file read.
+
+Pure checks reject relative, UNC, device, traversal, alternate-stream, malformed,
+reserved DOS-device, document and shortcut paths before calling an adapter.
+The Windows edge queries the DOS drive mapping and accepts only a local
+HarddiskVolume device. Redirectors and SUBST aliases are rejected before any
+filesystem operation. All later opens use that device root, so a drive-letter
+remapping cannot redirect them. No network request, binary execution, shortcut
+resolution or document-target resolution is part of this path.
+
+Each directory and the image is first probed without following a reparse point
+or recalling offline content. Reparse, offline and recall attributes are rejected.
+The edge then acquires actual read-sharing handles, denying write and deletion,
+and checks the probe/read file IDs match. Attribute-only access does not establish
+this sharing protection. Ancestors stay held while `FileVersionInfo` reads the
+held image's normalized volume-GUID path exactly once. File identity/revision is
+checked around that query. Missing, locked, inaccessible, malformed or replaced
+images yield optional metadata or no fields; they never become error text.
+Every acquisition, including partial failure, is disposed in reverse order.
+
+`IImageMetadataSource`/`IImageMetadataLease` are the lookup's internal replacement
+boundary. `IImagePathAccess` is consumed only by the Windows adapter to test native
+call ordering; it is stateless and holds no resources between calls. Leases live
+for one worker read. Controlled tests prove mapped-drive rejection happens before
+filesystem calls and held worker operations are released and settled on failure.
+The registered `WindowsImageMetadataSource` orchestration also runs entirely
+against non-owning synthetic handles in ordinary tests: partial acquisitions,
+probe/read identity mismatches, bad canonical paths, resource failures and cleanup
+are checked with the hosted native sample excluded. Only the thin P/Invoke and
+`FileVersionInfo` edge lives in `WindowsImagePathAccess`; it retains the separate
+hosted native gate and the same IL no-launch guard.
+
+`WindowsImageMetadataSampleTests.HostedWindowsFileMetadataSample` creates only
+temporary synthetic PE copies and writes their VERSIONINFO resources without
+executing them. It requires successful ordinary nested-path reads with distinct
+product/description and verified conflicting versions, missing fields, malformed
+images, sharing denial, failed partial acquisition, replacement after disposal,
+reparse and offline rejection, and cleanup. An IL reference guard scans production
+methods and generated closures for process-launch/network calls and unexpected
+native imports. A never-executed unsafe probe verifies that this guard detects a
+launch reference. These assertions complement native behavior; no live operator
+desktop, profile or user files are sampled.
 
 API contracts: [window property store](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shgetpropertystoreforwindow),
 [process AUMID](https://learn.microsoft.com/en-us/windows/win32/api/appmodel/nf-appmodel-getapplicationusermodelid),

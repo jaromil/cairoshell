@@ -30,7 +30,7 @@ namespace CairoDesktop.Infrastructure.Services
         public override string ToString() => nameof(PackagedIdentity);
     }
 
-    public sealed record WindowIdentitySnapshot(uint ProcessId, long ProcessStarted, string ImagePath, AppNameInput Name)
+    public sealed record WindowIdentitySnapshot(uint ProcessId, long ProcessStarted, string ImagePath, AppNameInput Name, ImageRevision ImageRevision = null)
     {
         public override string ToString() => nameof(WindowIdentitySnapshot);
     }
@@ -40,8 +40,11 @@ namespace CairoDesktop.Infrastructure.Services
     public sealed class WindowIdentityLookup
     {
         private readonly IWindowIdentitySource source;
-        public WindowIdentityLookup() : this(new WindowsIdentitySource()) { }
-        internal WindowIdentityLookup(IWindowIdentitySource source) => this.source = source ?? throw new ArgumentNullException(nameof(source));
+        private readonly FileMetadataLookup files;
+        public WindowIdentityLookup() : this(new FileMetadataLookup()) { }
+        public WindowIdentityLookup(FileMetadataLookup files) : this(new WindowsIdentitySource(), files) { }
+        internal WindowIdentityLookup(IWindowIdentitySource source, FileMetadataLookup files = null)
+        { this.source = source ?? throw new ArgumentNullException(nameof(source)); this.files = files; }
 
         public Task<WindowIdentitySnapshot> ReadAsync(IntPtr window, CancellationToken cancellationToken = default) =>
             Task.Run(() => { cancellationToken.ThrowIfCancellationRequested(); return Read(window); }, cancellationToken);
@@ -58,12 +61,14 @@ namespace CairoDesktop.Infrastructure.Services
             if (IsPackageAumid(id)) package = Optional(() => source.FindPackage(id));
             var name = package?.VerifiedPackage == true && string.Equals(package.Aumid, id, StringComparison.Ordinal)
                 ? package.DisplayName : null;
+            var path = process?.ImagePath;
+            var image = files?.Read(path);
             if (Optional(() => source.GetProcessId(window)) != pid ||
                 (process != null && !Optional(() => source.IsProcessCurrent(pid, process.Started)))) return Empty();
             // A host basename remains recognizable to the L1 host policy, never a child's name.
-            var path = process?.ImagePath;
             var leaf = path?.Substring(Math.Max(path.LastIndexOf('\\'), path.LastIndexOf('/')) + 1);
-            return new WindowIdentitySnapshot(pid, process?.Started ?? 0, path, new AppNameInput(id, leaf, name));
+            var input = new AppNameInput(id, leaf, name);
+            return new WindowIdentitySnapshot(pid, process?.Started ?? 0, path, image?.ApplyTo(input) ?? input, image?.Revision);
         }
 
         internal static bool IsPackageAumid(string id)

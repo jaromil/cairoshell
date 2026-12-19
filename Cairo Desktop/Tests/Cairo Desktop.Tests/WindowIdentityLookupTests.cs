@@ -106,7 +106,7 @@ namespace CairoDesktop.Tests
             }
             finally { release.Set(); if (read != null) await read; }
             Assert.Equal(7u, (await read).ProcessId);
-            Assert.Throws<ArgumentNullException>(() => new WindowIdentityLookup(null));
+            Assert.Throws<ArgumentNullException>(() => new WindowIdentityLookup((IWindowIdentitySource)null));
         }
 
         [Fact]
